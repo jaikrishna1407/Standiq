@@ -215,10 +215,14 @@ function AdminPage() {
 
                 <div className="dashboard-grid">
                     {[
-                        ['Consultants', stats.consultants],
-                        ['Consultations', stats.consultations],
-                        ['Feedback', stats.feedback],
-                        ['Searches', stats.search_history]
+                        ['Total Users', stats.total_users ?? stats.users],
+                        ['Total Queries', stats.queries ?? stats.search_history],
+                        ['Supported Answers', stats.supported_answers],
+                        ['Insufficient Evidence', stats.insufficient_evidence],
+                        ['User Feedback', stats.feedback],
+                        ['Active Consultants', stats.consultants],
+                        ['Pending Applications', stats.pending_consultant_applications],
+                        ['Consultations', stats.consultations]
                     ].map(([label, value]) => (
                         <article
                             className="dashboard-card"
@@ -231,6 +235,35 @@ function AdminPage() {
                         </article>
                     ))}
                 </div>
+
+                {stats.system_health && (
+                    <article className="dashboard-card" style={{ marginTop: '14px' }}>
+                        <div className="card-heading">
+                            <span>System Health & Live RAG Engine</span>
+                            <span style={{ color: '#22c55e', fontWeight: 600, fontSize: '12px' }}>
+                                ● {String(stats.system_health.status).toUpperCase()}
+                            </span>
+                        </div>
+                        <div className="system-health-grid">
+                            <div className="health-item">
+                                <small>Firestore DB</small>
+                                <strong>{stats.system_health.firestore || 'Connected'}</strong>
+                            </div>
+                            <div className="health-item">
+                                <small>Source Collection</small>
+                                <strong>{stats.system_health.collection || 'standard_chunks_local'}</strong>
+                            </div>
+                            <div className="health-item">
+                                <small>Embedding Dim</small>
+                                <strong>{stats.system_health.embedding_dimension || 384}D (Cosine)</strong>
+                            </div>
+                            <div className="health-item">
+                                <small>Active LLM</small>
+                                <strong>{stats.system_health.model || 'qwen/qwen3.8-27b'}</strong>
+                            </div>
+                        </div>
+                    </article>
+                )}
             </section>
 
             <section className="admin-section">

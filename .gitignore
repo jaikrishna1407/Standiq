@@ -28,8 +28,10 @@ dist-ssr
 .env.*.local
 
 backend/venv/
-backend/credentials
-backend/data/real_bis_standards.json
+backend/.venv/
+backend/credentials/
+backend/credentials/*
+*service-account*.json
 __pycache__/
 *.pyc
 

@@ -15,6 +15,12 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
 
+def _safe_str(s):
+    try:
+        return str(s).encode("ascii", "backslashreplace").decode("ascii")
+    except Exception:
+        return repr(s)
+
 
 BASE_DIR = os.path.dirname(
     os.path.dirname(
@@ -272,6 +278,152 @@ def normalize_search_text(value):
     ).strip()
 
     return text
+
+
+# ============================================================
+# DOMAIN SYNONYMS & QUERY EXPANSION
+# ============================================================
+
+DOMAIN_SYNONYMS = {
+    # Water & Beverages
+    "bottled water": ["packaged drinking water", "packaged natural mineral water", "drinking water"],
+    "packaged water": ["packaged drinking water", "packaged natural mineral water"],
+    "mineral water": ["packaged natural mineral water", "packaged drinking water"],
+    "drinking water": ["packaged drinking water", "drinking water specification"],
+    "water": ["drinking water", "packaged drinking water", "water quality"],
+
+    # Mobile Phones, Computers & Electronics
+    "smart phone": ["cellular mobile phone", "mobile telephone", "mobile handset", "smartphone"],
+    "smartphone": ["cellular mobile phone", "mobile telephone", "mobile handset", "smart phone"],
+    "mobile phone": ["cellular mobile phone", "mobile telephone", "mobile handset", "smart phone"],
+    "cell phone": ["cellular mobile phone", "mobile telephone", "mobile handset"],
+    "mobile": ["cellular mobile phone", "mobile telephone", "mobile handset", "smartphone"],
+    "phone": ["cellular mobile phone", "mobile telephone", "mobile handset"],
+    "laptop": ["portable computer", "laptop computer", "notebook computer"],
+    "computer": ["information technology equipment", "microcomputer", "laptop"],
+    "tablet": ["tablet computer", "electronic tablet"],
+    "power bank": ["power bank for portable applications", "secondary lithium battery"],
+    "battery": ["lithium ion batteries", "secondary cells and batteries", "lead acid storage batteries"],
+    "batteries": ["lithium ion batteries", "secondary cells and batteries"],
+    "charger": ["power adapter", "battery charger", "power adaptor for electronic devices"],
+
+    # Safety & Protective Gear
+    "helmet": ["protective helmet", "protective helmets for motorcycle riders", "safety helmet", "industrial safety helmets"],
+    "helmets": ["protective helmets for motorcycle riders", "protective helmet", "safety helmet"],
+    "safety helmet": ["industrial safety helmets", "protective helmets for motorcycle riders"],
+    "safety shoes": ["safety footwear", "leather safety boots and shoes", "protective footwear"],
+    "shoes": ["safety footwear", "shoes", "boots"],
+    "footwear": ["safety footwear", "leather shoes"],
+    "fire extinguisher": ["portable fire extinguisher", "fire safety equipment"],
+
+    # Construction & Building Materials
+    "cement": ["portland cement", "ordinary portland cement", "pozzolana cement", "masonry cement", "cement concrete"],
+    "concrete": ["plain and reinforced concrete", "ready mixed concrete", "cement concrete"],
+    "steel": ["high strength deformed steel bars", "tmt steel bars", "structural steel", "carbon steel"],
+    "steel bar": ["high strength deformed steel bars for concrete reinforcement", "tmt bars"],
+    "steel bars": ["high strength deformed steel bars for concrete reinforcement", "tmt bars"],
+    "tmt": ["high strength deformed steel bars for concrete reinforcement", "tmt bars"],
+    "plywood": ["plywood for general purposes", "marine plywood", "shuttering plywood"],
+    "tile": ["ceramic tiles", "vitrified tiles", "paving tiles"],
+    "tiles": ["ceramic tiles", "vitrified tiles", "paving tiles"],
+    "glass": ["safety glass for architectural and automotive", "toughened glass"],
+
+    # Cables & Electricals
+    "cable": ["pvc insulated electric cables", "crosslinked polyethylene insulated cables", "electric cables"],
+    "cables": ["pvc insulated electric cables", "crosslinked polyethylene insulated cables", "electric cables"],
+    "wire": ["pvc insulated winding wires", "copper wires", "electric cables and wires"],
+    "wires": ["pvc insulated winding wires", "copper wires", "electric cables and wires"],
+    "plug": ["plugs and socket outlets", "electric plugs"],
+    "plugs": ["plugs and socket outlets"],
+    "socket": ["plugs and socket outlets", "switch socket"],
+    "sockets": ["plugs and socket outlets"],
+    "switch": ["switches for domestic and similar purposes"],
+    "switches": ["switches for domestic and similar purposes"],
+    "transformer": ["power transformer", "distribution transformer"],
+    "transformers": ["power transformer", "distribution transformer"],
+    "led": ["self-ballasted led lamps for general lighting services", "led luminaires"],
+    "bulb": ["self-ballasted led lamps", "tungsten filament lamps"],
+    "lamps": ["self-ballasted led lamps", "fluorescent lamps"],
+
+    # Household & Appliances
+    "pressure cooker": ["domestic pressure cooker", "pressure cookers"],
+    "cooker": ["domestic pressure cooker", "electric cooker"],
+    "toy": ["safety of toys", "mechanical and physical properties of toys", "electric toys"],
+    "toys": ["safety of toys", "mechanical and physical properties of toys", "electric toys"],
+    "gas stove": ["domestic gas stoves for use with lpg", "gas stoves"],
+    "stove": ["domestic gas stoves for use with lpg"],
+    "fan": ["electric ceiling type fans and regulators", "ceiling fan"],
+    "ceiling fan": ["electric ceiling type fans and regulators", "ceiling fan"],
+    "geyser": ["stationary electric storage water heaters", "electric water heater"],
+    "water heater": ["stationary electric storage water heaters", "electric storage water heater"],
+
+    # Pipes & Infrastructure
+    "pipe": ["polyethylene pipes for water supply", "unplasticized pvc pipes", "hdpe pipes"],
+    "pipes": ["polyethylene pipes for water supply", "unplasticized pvc pipes", "hdpe pipes"],
+    "hdpe pipe": ["polyethylene pipes for water supply", "hdpe pipes"],
+    "pvc pipe": ["unplasticized pvc pipes for potable water supplies"],
+
+    # Precious Metals & Jewellery
+    "gold": ["hallmarking of gold jewellery", "gold alloys", "purity of gold"],
+    "gold jewellery": ["hallmarking of gold jewellery", "purity of gold", "gold articles"],
+    "gold jewelry": ["hallmarking of gold jewellery", "purity of gold", "gold articles"],
+    "silver": ["hallmarking of silver jewellery", "purity of silver"],
+}
+
+
+def extract_product_concept(query: str) -> str:
+    """Extract the core product or subject from natural language questions."""
+    if not query:
+        return ""
+    q = query.lower().strip()
+    q = re.sub(
+        r"\b(?:what|which|any|give me|tell me|show me|find|is there|are there|how to|where can i|who can|is|are)\b",
+        " ",
+        q,
+    )
+    q = re.sub(
+        r"\b(?:bis|indian standards?|standards?|specifications?|requirements?|qco|quality control orders?|isi mark|isi|crs|code|norm|norms|rule|rules|applies to|applicable to|applicable|for|under|in india)\b",
+        " ",
+        q,
+    )
+    q = re.sub(r"[^\w\s]", " ", q)
+    q = re.sub(r"\s+", " ", q).strip()
+    return q
+
+
+def expand_query_terms(query: str) -> list[str]:
+    """
+    Lightweight, generalized query expansion.
+    Returns related technical BIS terms and official synonyms while keeping original query.
+    """
+    if not query:
+        return []
+
+    q_lower = query.lower().strip()
+    concept = extract_product_concept(query)
+
+    expanded = []
+
+    # Check direct phrases or concept in DOMAIN_SYNONYMS
+    for term, synonyms in DOMAIN_SYNONYMS.items():
+        if term == q_lower or term == concept:
+            for s in synonyms:
+                if s not in expanded:
+                    expanded.append(s)
+        elif re.search(r"\b" + re.escape(term) + r"\b", q_lower):
+            for s in synonyms:
+                if s not in expanded:
+                    expanded.append(s)
+
+    if not expanded and concept:
+        words = concept.split()
+        for w in words:
+            if w in DOMAIN_SYNONYMS:
+                for s in DOMAIN_SYNONYMS[w]:
+                    if s not in expanded:
+                        expanded.append(s)
+
+    return expanded
 
 
 # ============================================================
@@ -642,13 +794,20 @@ class HybridRetriever:
                 if not matched:
                     continue
                 document_id = data.get("document_id") or document.id
+                m_rel = re.search(r"Relationship:\s*([^\n\r]+?)(?=\s+QCO Document:|\s+Evidence:|$)", text, re.IGNORECASE)
+                relationship = m_rel.group(1).strip() if m_rel else "QCO regulatory order"
+                m_qco_doc = re.search(r"QCO Document:\s*([^\n\r]+?)(?=\s+Evidence:|$)", text, re.IGNORECASE)
+                qco_doc_id = m_qco_doc.group(1).strip() if m_qco_doc else document_id
+                m_ev = re.search(r"Evidence:\s*(.*)", text, re.IGNORECASE | re.DOTALL)
+                evidence_text = m_ev.group(1).strip() if m_ev else text
+
                 for number in matched:
                     self.qco_links.append({
                         "standard_number": number,
-                        "qco_document_id": document_id,
-                        "relationship": "QCO relationship",
+                        "qco_document_id": qco_doc_id,
+                        "relationship": relationship,
                         "matched_is_numbers": matched,
-                        "evidence": text,
+                        "evidence": evidence_text,
                         "source": "BIS Firestore Knowledge Base",
                         "source_url": QCO_OFFICIAL_URL,
                         "match_type": "qco_relationship",
@@ -730,357 +889,279 @@ class HybridRetriever:
         limit=8
     ):
 
-        if not self.firebase_vector_enabled:
-
-            print(
-                "Semantic search skipped: "
-                "Firebase vector retrieval disabled."
-            )
-
-            return []
-
-        if db is None:
-
-            print(
-                "Semantic search skipped: "
-                "Firestore database is None."
-            )
-
+        if not self.firebase_vector_enabled or db is None:
+            print("Semantic search skipped: Firebase vector retrieval disabled or Firestore db is None.")
             return []
 
         print()
-        print(
-            "========== FIREBASE SEMANTIC SEARCH =========="
-        )
-        print(
-            "Query:",
-            repr(query)
-        )
-        print(
-            "Collection:",
-            FIRESTORE_COLLECTION
-        )
-        print(
-            "Vector field:",
-            FIRESTORE_VECTOR_FIELD
-        )
-        print(
-            "Vector dimensions:",
-            FIRESTORE_VECTOR_DIMENSIONS
-        )
-        print(
-            "Requested limit:",
-            limit
-        )
+        print("========== FIREBASE SEMANTIC SEARCH ==========")
+        print("Query:", _safe_str(query))
+        print("Collection:", FIRESTORE_COLLECTION)
 
         try:
+            model = self._get_embedding_model()
+            from google.cloud.firestore_v1.base_vector_query import DistanceMeasure
+            from google.cloud.firestore_v1.vector import Vector
 
-            # ------------------------------------------------
-            # STEP 1: LOAD MODEL
-            # ------------------------------------------------
+            # Step 1: Query expansion & concept extraction
+            expanded_terms = expand_query_terms(query)
+            concept = extract_product_concept(query)
+            if expanded_terms:
+                print("Query expansion:", expanded_terms)
+            if concept:
+                print("Product concept:", concept)
 
-            print(
-                "Step 1: Loading embedding model..."
-            )
+            # Step 2: Broad Candidate Retrieval from Firestore
+            # Pull a broad pool of candidates so semantic matches survive
+            primary_k = max(int(limit) * 6, 60)
+            candidate_chunks = {}
 
-            try:
-                model = self._get_embedding_model()
-            except RuntimeError as exc:
-                if "Local ONNX embedding assets are missing" not in str(exc):
-                    raise
-
-                print(
-                    "Local ONNX embedding assets are unavailable; "
-                    "falling back to Gemini embeddings and the standard_chunks collection."
-                )
-                from app.retrieval import search_standards
-
-                matches = search_standards(query, limit=limit)
-                results = []
-                for item in matches:
-                    distance = item.get("distance")
-                    try:
-                        distance = float(distance) if distance is not None else 1.0
-                    except (TypeError, ValueError):
-                        distance = 1.0
-
-                    metadata = {
-                        "standard_number": item.get("standard_number"),
-                        "part": item.get("part"),
-                        "section": item.get("section"),
-                        "year": item.get("year"),
-                        "product_category": item.get("product_category"),
-                        "industry": item.get("industry"),
-                        "scheme": item.get("scheme"),
-                        "mandatory_qco": item.get("mandatory_qco"),
-                        "status": item.get("status"),
-                    }
-                    results.append({
-                        "chunk_id": item.get("id"),
-                        "document_id": item.get("standard_id"),
-                        "document_type": "standard",
-                        "text": item.get("text") or "",
-                        "standard_number": item.get("standard_number"),
-                        "title": item.get("title"),
-                        "source": "BIS Firestore Knowledge Base",
-                        "metadata": metadata,
-                        "distance": distance,
-                        "similarity": max(0.0, 1.0 - distance),
-                        "match_type": "firebase_semantic",
-                    })
-
-                print(f"Gemini Firestore semantic results: {len(results)}")
-                return results
-
-            print(
-                "Step 1 complete."
-            )
-
-            # ------------------------------------------------
-            # STEP 2: CREATE QUERY EMBEDDING
-            # ------------------------------------------------
-
-            print(
-                "Step 2: Creating query embedding..."
-            )
-
+            # Primary vector query
             query_vector = model.encode(query)
-
-            print(
-                "Raw embedding type:",
-                type(query_vector)
-            )
-
-            print(
-                "Raw embedding shape:",
-                getattr(
-                    query_vector,
-                    "shape",
-                    None
-                )
-            )
-
-            print(
-                "Embedding length:",
-                len(query_vector)
-            )
-
-            if len(query_vector) != FIRESTORE_VECTOR_DIMENSIONS:
-
-                raise ValueError(
-                    "Embedding dimension mismatch. "
-                    f"Expected {FIRESTORE_VECTOR_DIMENSIONS}, "
-                    f"got {len(query_vector)}."
-                )
-
-            print(
-                "Step 2 complete."
-            )
-
-            # ------------------------------------------------
-            # STEP 3: IMPORT FIRESTORE VECTOR TYPES
-            # ------------------------------------------------
-
-            print(
-                "Step 3: Loading Firestore vector classes..."
-            )
-
-            from google.cloud.firestore_v1.base_vector_query import (
-                DistanceMeasure
-            )
-
-            from google.cloud.firestore_v1.vector import (
-                Vector
-            )
-
-            print(
-                "Step 3 complete."
-            )
-
-            # ------------------------------------------------
-            # STEP 4: CREATE VECTOR QUERY
-            # ------------------------------------------------
-
-            print(
-                "Step 4: Creating Firestore vector query..."
-            )
-
-            vector_query = db.collection(
-                FIRESTORE_COLLECTION
-            ).find_nearest(
+            primary_docs = db.collection(FIRESTORE_COLLECTION).find_nearest(
                 vector_field=FIRESTORE_VECTOR_FIELD,
-                query_vector=Vector(
-                    query_vector
-                ),
+                query_vector=Vector(query_vector),
                 distance_measure=DistanceMeasure.COSINE,
-                limit=min(
-                    max(
-                        int(limit),
-                        1
-                    ),
-                    1000
-                ),
+                limit=primary_k,
                 distance_result_field="vector_distance"
-            )
+            ).stream()
 
-            print(
-                "Step 4 complete."
-            )
+            for doc in primary_docs:
+                data = doc.to_dict() or {}
+                cid = data.get("chunk_id") or doc.id
+                dist = data.get("vector_distance")
+                try:
+                    dist = float(dist) if dist is not None else 1.0
+                except (TypeError, ValueError):
+                    dist = 1.0
+                data["_distance"] = dist
+                data["_similarity"] = max(0.0, 1.0 - dist)
+                candidate_chunks[cid] = data
 
-            # ------------------------------------------------
-            # STEP 5: EXECUTE QUERY
-            # ------------------------------------------------
+            # If we have expanded terms, query Firestore with the primary expanded term for additional candidates
+            if expanded_terms:
+                exp_phrase = expanded_terms[0]
+                try:
+                    exp_vector = model.encode(exp_phrase)
+                    exp_docs = db.collection(FIRESTORE_COLLECTION).find_nearest(
+                        vector_field=FIRESTORE_VECTOR_FIELD,
+                        query_vector=Vector(exp_vector),
+                        distance_measure=DistanceMeasure.COSINE,
+                        limit=35,
+                        distance_result_field="vector_distance"
+                    ).stream()
 
-            print(
-                "Step 5: Executing Firestore vector query..."
-            )
+                    for doc in exp_docs:
+                        data = doc.to_dict() or {}
+                        cid = data.get("chunk_id") or doc.id
+                        dist = data.get("vector_distance")
+                        try:
+                            dist = float(dist) if dist is not None else 1.0
+                        except (TypeError, ValueError):
+                            dist = 1.0
+                        sim = max(0.0, 1.0 - dist)
+                        if cid in candidate_chunks:
+                            if sim > candidate_chunks[cid]["_similarity"]:
+                                candidate_chunks[cid]["_similarity"] = sim
+                                candidate_chunks[cid]["_distance"] = dist
+                        else:
+                            data["_distance"] = dist
+                            data["_similarity"] = sim
+                            candidate_chunks[cid] = data
+                except Exception as exp_err:
+                    print(f"Expanded vector search notice: {exp_err}")
 
-            documents = vector_query.stream()
+            print(f"Retrieved candidate chunks pool: {len(candidate_chunks)}")
 
-            results = []
+            # Step 3: Parse chunk fields & Standard-Level Aggregation
+            standards_map = {}
 
-            for document in documents:
+            # Prepare token sets for lexical & title relevance
+            query_tokens = set(re.findall(r"\w+", query.lower()))
+            concept_tokens = set(re.findall(r"\w+", concept.lower())) if concept else set()
+            expanded_tokens = set(re.findall(r"\w+", " ".join(expanded_terms).lower()))
+            all_search_tokens = query_tokens | concept_tokens | expanded_tokens
+            meaningful_search_tokens = {
+                t for t in all_search_tokens
+                if len(t) > 2 and t not in {"the", "and", "for", "with", "what", "which", "are", "under", "bis", "standard", "standards"}
+            }
 
-                data = document.to_dict() or {}
-
-                metadata = (
-                    data.get(
-                        "metadata"
-                    )
-                    or {}
-                )
-
-                if not isinstance(
-                    metadata,
-                    dict
-                ):
-
+            for cid, data in candidate_chunks.items():
+                chunk_text = data.get("text") or ""
+                metadata = data.get("metadata") or {}
+                if not isinstance(metadata, dict):
                     metadata = {}
 
-                distance = data.get(
-                    "vector_distance"
-                )
+                # Parse missing fields from text
+                std_num = data.get("standard_number") or metadata.get("standard_number") or ""
+                if not std_num:
+                    m_is = re.search(r"Indian Standard:\s*([^T\n]+?)(?=\s+Title:|$)", chunk_text, re.IGNORECASE)
+                    if m_is:
+                        std_num = m_is.group(1).strip()
+                    else:
+                        extracted = extract_is_numbers(chunk_text)
+                        if extracted:
+                            std_num = extracted[0]
 
-                if distance is None:
+                title = data.get("title") or metadata.get("title") or ""
+                if not title:
+                    m_title = re.search(r"Title:\s*(.*?)(?=\s+(?:Department|Sectional|Type|Published|Standard Name):|$)", chunk_text, re.IGNORECASE)
+                    if m_title:
+                        title = m_title.group(1).strip()
 
-                    distance = 1.0
+                dept = metadata.get("department") or ""
+                if not dept:
+                    m_dept = re.search(r"Department:\s*(.*?)(?=\s+(?:Sectional|Type|Published|Standard Name):|$)", chunk_text, re.IGNORECASE)
+                    if m_dept:
+                        dept = m_dept.group(1).strip()
 
-                try:
+                sec = metadata.get("sectional_committee") or ""
+                if not sec:
+                    m_sec = re.search(r"Sectional Committee:\s*(.*?)(?=\s+(?:Type|Published|Standard Name):|$)", chunk_text, re.IGNORECASE)
+                    if m_sec:
+                        sec = m_sec.group(1).strip()
 
-                    distance = float(
-                        distance
-                    )
+                pub = metadata.get("published_on") or ""
+                if not pub:
+                    m_pub = re.search(r"Published On:\s*([0-9\-]+)", chunk_text, re.IGNORECASE)
+                    if m_pub:
+                        pub = m_pub.group(1).strip()
 
-                except (
-                    TypeError,
-                    ValueError
-                ):
-
-                    distance = 1.0
-
-                result = {
-
-                    "chunk_id": (
-                        data.get(
-                            "chunk_id"
-                        )
-                        or document.id
-                    ),
-
-                    "document_id": (
-                        data.get(
-                            "document_id"
-                        )
-                    ),
-
-                    "document_type": (
-                        data.get(
-                            "document_type"
-                        )
-                    ),
-
-                    "text": (
-                        data.get(
-                            "text"
-                        )
-                        or ""
-                    ),
-
-                    "standard_number": (
-                        data.get(
-                            "standard_number"
-                        )
-                        or metadata.get(
-                            "standard_number"
-                        )
-                        or metadata.get(
-                            "is_number"
-                        )
-                        or metadata.get(
-                            "indian_standard_no"
-                        )
-                    ),
-
-                    "title": (
-                        data.get(
-                            "title"
-                        )
-                        or metadata.get(
-                            "title"
-                        )
-                        or metadata.get(
-                            "standard_name"
-                        )
-                    ),
-
-                    "source": (
-                        data.get(
-                            "source"
-                        )
-                        or metadata.get(
-                            "source"
-                        )
-                        or "BIS Firestore Knowledge Base"
-                    ),
-
+                parsed_chunk = {
+                    "chunk_id": cid,
+                    "document_id": data.get("document_id") or cid,
+                    "document_type": data.get("document_type") or "standard",
+                    "text": chunk_text,
+                    "standard_number": std_num,
+                    "title": title,
+                    "department": dept,
+                    "sectional_committee": sec,
+                    "published_on": pub,
                     "metadata": metadata,
-
-                    "distance": distance,
-
-                    "similarity": max(
-                        0.0,
-                        1.0 - distance
-                    ),
-
-                    "match_type": (
-                        "firebase_semantic"
-                    ),
+                    "similarity": data.get("_similarity", 0.0),
+                    "distance": data.get("_distance", 1.0),
+                    "match_type": "firebase_semantic",
                 }
 
-                if not result["standard_number"]:
-                    extracted = extract_is_numbers(result["text"])
-                    if extracted:
-                        result["standard_number"] = extracted[0]
+                # Key by standard number for standard-level aggregation
+                std_key = std_num.upper().replace(" ", "").replace(":", "").replace("-", "") if std_num else cid
+                if std_key not in standards_map:
+                    standards_map[std_key] = {
+                        "standard_number": std_num,
+                        "title": title,
+                        "department": dept,
+                        "sectional_committee": sec,
+                        "published_on": pub,
+                        "chunks": [parsed_chunk],
+                        "best_similarity": parsed_chunk["similarity"],
+                        "best_chunk": parsed_chunk,
+                        "document_id": parsed_chunk["document_id"],
+                    }
+                else:
+                    entry = standards_map[std_key]
+                    entry["chunks"].append(parsed_chunk)
+                    if parsed_chunk["similarity"] > entry["best_similarity"]:
+                        entry["best_similarity"] = parsed_chunk["similarity"]
+                        entry["best_chunk"] = parsed_chunk
+                    if not entry["title"] and title:
+                        entry["title"] = title
+                    if not entry["department"] and dept:
+                        entry["department"] = dept
 
-                results.append(
-                    result
+            # Step 4: Hybrid Ranking Strategy
+            scored_standards = []
+
+            for std_key, entry in standards_map.items():
+                title_lower = entry["title"].lower()
+                title_tokens = set(re.findall(r"\w+", title_lower))
+                chunks_text_combined = " ".join(c["text"] for c in entry["chunks"]).lower()
+                chunks_tokens = set(re.findall(r"\w+", chunks_text_combined))
+
+                # 1. Semantic score with bonus for multiple confirming chunks
+                s_semantic = entry["best_similarity"]
+                chunk_count = len(entry["chunks"])
+                s_semantic = min(1.0, s_semantic + 0.02 * min(chunk_count - 1, 3))
+
+                # 2. Title relevance
+                if meaningful_search_tokens and title_tokens:
+                    title_overlap = len(meaningful_search_tokens & title_tokens)
+                    s_title = min(1.0, title_overlap / max(1, min(len(meaningful_search_tokens), 3)))
+                else:
+                    s_title = 0.0
+
+                # 3. Lexical relevance in chunk text
+                if meaningful_search_tokens and chunks_tokens:
+                    lexical_overlap = len(meaningful_search_tokens & chunks_tokens)
+                    s_lexical = min(1.0, lexical_overlap / max(1, len(meaningful_search_tokens)))
+                else:
+                    s_lexical = 0.0
+
+                # 4. Product concept relevance
+                s_product = 0.0
+                if concept and concept in title_lower:
+                    s_product = 1.0
+                elif concept_tokens and (concept_tokens & title_tokens):
+                    s_product = 0.7
+                elif concept and concept in chunks_text_combined:
+                    s_product = 0.4
+
+                # 5. Exact match / phrase match boost (BOOST only, not requirement)
+                s_boost = 0.0
+                if concept and len(concept) > 3 and concept in title_lower:
+                    s_boost = 0.20
+                for exp_t in expanded_terms:
+                    if exp_t in title_lower:
+                        s_boost = max(s_boost, 0.25)
+                        break
+
+                final_score = (
+                    0.45 * s_semantic
+                    + 0.25 * s_title
+                    + 0.15 * s_lexical
+                    + 0.15 * s_product
+                    + s_boost
                 )
 
-            print(
-                "Step 5 complete."
-            )
+                entry["final_score"] = final_score
+                scored_standards.append(entry)
 
-            print(
-                "Firebase semantic results:",
-                len(results)
-            )
+            # Sort by hybrid final_score descending
+            scored_standards.sort(key=lambda s: s["final_score"], reverse=True)
 
-            print(
-                "========== FIREBASE SEARCH COMPLETE =========="
-            )
+            # Step 5: Format top aggregated results
+            final_results = []
+            target_limit = min(max(int(limit), 5), 15)
+
+            for entry in scored_standards[:target_limit]:
+                best_c = entry["best_chunk"]
+                std_item = {
+                    "chunk_id": best_c["chunk_id"],
+                    "document_id": entry["document_id"],
+                    "document_type": "standard",
+                    "text": best_c["text"],
+                    "standard_number": entry["standard_number"],
+                    "title": entry["title"],
+                    "source": "BIS Firestore Knowledge Base",
+                    "department": entry["department"],
+                    "sectional_committee": entry["sectional_committee"],
+                    "published_on": entry["published_on"],
+                    "metadata": best_c["metadata"],
+                    "distance": best_c["distance"],
+                    "similarity": entry["best_similarity"],
+                    "score": entry["final_score"],
+                    "match_type": "firebase_semantic",
+                }
+                final_results.append(std_item)
+
+            print(f"Top aggregated semantic standards: {len(final_results)}")
+            for idx, item in enumerate(final_results[:5], 1):
+                std_num = _safe_str(item.get('standard_number'))
+                std_ttl = _safe_str(item.get('title'))
+                print(f"  {idx}. {std_num} | {std_ttl} (score={item.get('score', 0):.3f}, sim={item.get('similarity', 0):.3f})")
+
+            print("========== FIREBASE SEARCH COMPLETE ==========")
             print()
-
-            return results
+            return final_results
 
         except Exception as e:
 
@@ -1096,12 +1177,12 @@ class HybridRetriever:
 
             print(
                 "Exception:",
-                repr(e)
+                _safe_str(repr(e))
             )
 
             print(
                 "Query:",
-                repr(query)
+                _safe_str(repr(query))
             )
 
             print(
@@ -1154,10 +1235,94 @@ class HybridRetriever:
             if base_key:
                 candidate_items.extend(self.standards_by_base.get(base_key, []))
 
+            # Query Firestore standard_chunks_local directly for the IS number
+            if db is not None:
+                m = re.search(r'(\d+)', number)
+                num = m.group(1) if m else ""
+                clean_num = number.replace("Indian Standard:", "").strip()
+                prefixes = []
+                if num:
+                    prefixes.extend([
+                        f"Indian Standard: IS {num}:",
+                        f"Indian Standard: IS {num} ",
+                        f"Indian Standard: IS {num}(",
+                        f"Indian Standard: IS/IEC {num}",
+                        f"Indian Standard: IS/ISO {num}",
+                    ])
+                if clean_num:
+                    prefixes.append(f"Indian Standard: {clean_num}")
+
+                for prefix in prefixes:
+                    try:
+                        docs = db.collection(FIRESTORE_COLLECTION).where("text", ">=", prefix).where("text", "<=", prefix + "\uf8ff").limit(10).stream()
+                        for doc in docs:
+                            data = doc.to_dict() or {}
+                            metadata = data.get("metadata") or {}
+                            if not isinstance(metadata, dict):
+                                metadata = {}
+                            text = data.get("text") or ""
+
+                            std_num = data.get("standard_number") or metadata.get("standard_number")
+                            m_is = re.search(r"Indian Standard:\s*(.+?)\s+Title:", text, re.IGNORECASE)
+                            if not m_is:
+                                m_is = re.search(r"Indian Standard:\s*([^T\n]+?)(?=\s+Title:|$)", text, re.IGNORECASE)
+                            if m_is:
+                                std_num = m_is.group(1).strip()
+
+                            title = data.get("title") or metadata.get("title")
+                            m_t = re.search(r"Title:\s*(.+?)\s+Department:", text, re.IGNORECASE)
+                            if not m_t:
+                                m_t = re.search(r"Title:\s*(.*?)(?=\s+(?:Department|Sectional|Type|Published|Standard Name):|$)", text, re.IGNORECASE)
+                            if m_t:
+                                title = m_t.group(1).strip()
+
+                            dept = data.get("department") or metadata.get("department")
+                            m_d = re.search(r"Department:\s*(.+?)\s+Sectional Committee:", text, re.IGNORECASE)
+                            if not m_d:
+                                m_d = re.search(r"Department:\s*(.*?)(?=\s+(?:Sectional|Type|Published|Standard Name):|$)", text, re.IGNORECASE)
+                            if m_d:
+                                dept = m_d.group(1).strip()
+
+                            sec = data.get("sectional_committee") or metadata.get("sectional_committee")
+                            m_s = re.search(r"Sectional Committee:\s*(.+?)\s+Type:", text, re.IGNORECASE)
+                            if not m_s:
+                                m_s = re.search(r"Sectional Committee:\s*(.*?)(?=\s+(?:Type|Published|Standard Name):|$)", text, re.IGNORECASE)
+                            if m_s:
+                                sec = m_s.group(1).strip()
+
+                            pub = data.get("published_on") or metadata.get("published_on") or data.get("year") or metadata.get("year")
+                            m_p = re.search(r"Published On:\s*([0-9\-]+)", text, re.IGNORECASE)
+                            if not m_p:
+                                m_p = re.search(r"Published On:\s*(.*?)(?=\s+(?:Standard Name|Type):|$)", text, re.IGNORECASE)
+                            if m_p:
+                                pub = m_p.group(1).strip()
+
+                            candidate_items.append({
+                                "chunk_id": data.get("chunk_id") or doc.id,
+                                "document_id": data.get("document_id"),
+                                "standard_id": data.get("document_id"),
+                                "standard_number": std_num or number,
+                                "title": title,
+                                "department": dept,
+                                "sectional_committee": sec,
+                                "published_on": pub,
+                                "year": pub,
+                                "text": text,
+                                "source": "BIS Firestore Knowledge Base",
+                                "source_url": data.get("source_url") or metadata.get("source_url"),
+                                "document_url": data.get("document_url") or metadata.get("document_url"),
+                                "distance": 0.0,
+                                "similarity": 1.0,
+                                "match_type": "exact_standard"
+                            })
+                    except Exception as err:
+                        print(f"Error querying exact IS {number} from Firestore: {err}")
+
             for item in candidate_items:
                 identity = (
                     item.get("standard_id")
                     or item.get("document_id")
+                    or item.get("chunk_id")
                     or item.get("standard_number")
                     or id(item)
                 )
@@ -1461,7 +1626,7 @@ class HybridRetriever:
         )
         print(
             "Query:",
-            repr(query)
+            _safe_str(query)
         )
         print(
             "Intent:",
@@ -1518,16 +1683,40 @@ class HybridRetriever:
         tests = lims.get("tests", [])
         labs = lims.get("laboratories", [])
 
+        standards_list = list(exact)
+        seen_numbers = {
+            s.get("standard_number") or (s.get("metadata") or {}).get("standard_number")
+            for s in standards_list
+            if (s.get("standard_number") or (s.get("metadata") or {}).get("standard_number"))
+        }
+        for item in semantic:
+            s_num = (
+                item.get("standard_number")
+                or item.get("is_number")
+                or (item.get("metadata") or {}).get("standard_number")
+                or (item.get("metadata") or {}).get("is_number")
+            )
+            if s_num and s_num not in seen_numbers:
+                seen_numbers.add(s_num)
+                std_item = dict(item)
+                std_item["standard_number"] = s_num
+                if not std_item.get("title"):
+                    std_item["title"] = (item.get("metadata") or {}).get("title") or item.get("title")
+                standards_list.append(std_item)
+
+        if not exact:
+            exact = list(standards_list)
+
         result = {
             "query": query,
             "intent": intent,
             "is_numbers": is_numbers,
             "semantic": semantic,
-            "exact_standards": exact,
+            "exact_standards": standards_list,
             "qco": qco,
             "labs": labs,
             "tests": tests,
-            "standards": exact,
+            "standards": standards_list,
             "knowledge": semantic,
             "laboratories": labs,
             "qcos": qco,

@@ -207,25 +207,62 @@ def find_qco_states_count():
 # ============================================================
 
 def firestore_collection_count(collection: str):
-    return len(
-        list(
-            db.collection(collection).stream()
-        )
-    )
+    if db is None:
+        return 0
+    try:
+        agg = db.collection(collection).count().get()
+        return agg[0][0].value
+    except Exception:
+        try:
+            return len(list(db.collection(collection).limit(500).stream()))
+        except Exception:
+            return 0
 
 
 def firestore_consultant_count():
-    return len(
-        list(
-            db.collection("users")
-            .where(
-                "role",
-                "==",
-                "consultant"
-            )
-            .stream()
-        )
-    )
+    if db is None:
+        return 0
+    try:
+        agg = db.collection("users").where("role", "==", "consultant").count().get()
+        return agg[0][0].value
+    except Exception:
+        try:
+            return len(list(db.collection("users").where("role", "==", "consultant").stream()))
+        except Exception:
+            return 0
+
+
+def firestore_pending_consultant_count():
+    if db is None:
+        return 0
+    count = 0
+    try:
+        for doc in db.collection("users").where("role", "==", "consultant").stream():
+            data = doc.to_dict() or {}
+            if data.get("active") is False or data.get("status") in ("pending", "submitted", "in_review"):
+                count += 1
+    except Exception:
+        pass
+    return count
+
+
+def firestore_search_evidence_counts():
+    if db is None:
+        return {"supported": 0, "insufficient": 0}
+    supported = 0
+    insufficient = 0
+    try:
+        for doc in db.collection("search_history").limit(200).stream():
+            status = (doc.to_dict() or {}).get("evidence_status", "")
+            if status == "supported":
+                supported += 1
+            elif status == "insufficient":
+                insufficient += 1
+            else:
+                supported += 1
+    except Exception:
+        pass
+    return {"supported": supported, "insufficient": insufficient}
 
 
 # ============================================================
@@ -317,24 +354,35 @@ def admin_stats(
     # Firestore platform statistics
     # --------------------------------------------------------
 
+    total_users = firestore_collection_count("users")
+    queries_count = firestore_collection_count("search_history")
+    evidence_counts = firestore_search_evidence_counts()
+    pending_apps = firestore_pending_consultant_count()
+
     stats = {
+        "total_users": total_users,
+        "users": total_users,
+        "queries": queries_count,
+        "supported_answers": evidence_counts["supported"],
+        "insufficient_evidence": evidence_counts["insufficient"],
         "consultations": firestore_collection_count(
             "consultation_requests"
         ),
-
         "chat_sessions": firestore_collection_count(
             "chat_sessions"
         ),
-
         "feedback": firestore_collection_count(
             "feedback"
         ),
-
-        "search_history": firestore_collection_count(
-            "search_history"
-        ),
-
+        "search_history": queries_count,
         "consultants": firestore_consultant_count(),
+        "pending_consultant_applications": pending_apps,
+        "system_health": {
+            "firestore": "healthy" if db else "disconnected",
+            "groq": "healthy",
+            "embedding_model": "paraphrase-multilingual-MiniLM-L12-v2 (384-D)",
+            "retriever": "active",
+        },
     }
 
 

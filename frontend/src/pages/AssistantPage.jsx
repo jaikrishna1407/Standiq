@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { askStandIQ } from './services/assistantService'
+import { submitAnswerFeedback } from './services/feedbackService'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
@@ -153,262 +154,230 @@ function buildCategorySections(message) {
     return sections
 }
 
+function CompactFeedback({ query, answer, sources }) {
+    const [rating, setRating] = useState(null)
+    const [submitted, setSubmitted] = useState(false)
+
+    const handleVote = async (selectedRating) => {
+        setRating(selectedRating)
+        setSubmitted(true)
+        try {
+            await submitAnswerFeedback({
+                query: query || '',
+                answer: answer || '',
+                rating: selectedRating,
+                comment: '',
+                sources: (sources || []).map((s) => s.standard_number || s.id || s.title || '').filter(Boolean)
+            })
+        } catch (e) {
+            console.error('Feedback submit error:', e)
+        }
+    }
+
+    return (
+        <div className="compact-feedback-controls">
+            <button
+                type="button"
+                className={`compact-vote-btn ${rating === 'helpful' ? 'active-helpful' : ''}`}
+                onClick={() => handleVote('helpful')}
+                title="Helpful"
+                aria-label="Helpful"
+            >
+                👍
+            </button>
+            <button
+                type="button"
+                className={`compact-vote-btn ${rating === 'not_helpful' ? 'active-not-helpful' : ''}`}
+                onClick={() => handleVote('not_helpful')}
+                title="Needs improvement"
+                aria-label="Needs improvement"
+            >
+                👎
+            </button>
+            {submitted && (
+                <span className="compact-feedback-ack">
+                    {rating === 'helpful' ? '✓ Helpful' : '✓ Feedback noted'}
+                </span>
+            )}
+        </div>
+    )
+}
+
 function StructuredResponse({ message, language, onFollowup }) {
     const t = UI_TRANSLATIONS[language] || UI_TRANSLATIONS.en
     const [copied, setCopied] = useState(false)
 
-    if (!message.confidence) return null
+    if (message.from === 'user') return null
+    if (!message.confidence && !message.answer && !message.text) return null
+    if (!message.answer && !message.standards?.length && !message.sources?.length) return null
 
-    const uniqueSources = []
-    const seen = new Set()
-
-    for (const source of message.sources || []) {
-        const key = [
-            source.standard_number || source.number || source.id || source.identifier || '',
-            source.part || '',
-            source.year || '',
-            source.lab_code || '',
-            source.qco_document_id || '',
-            source.source_url || source.document_url || source.url || ''
-        ].join('|')
-
-        if (seen.has(key)) continue
-
-        seen.add(key)
-        uniqueSources.push(source)
+    // Clean answer text: remove duplicate "## Sources & Evidence" if Groq or renderer appended it
+    let cleanAnswerText = message.answer || message.text || ''
+    if (cleanAnswerText) {
+        const sourcesIdx = cleanAnswerText.search(/##\s*Sources\s*(&|and)\s*Evidence/i)
+        if (sourcesIdx !== -1) {
+            cleanAnswerText = cleanAnswerText.slice(0, sourcesIdx).trim()
+        }
     }
 
-    const sections = message.sections?.length > 0
-        ? message.sections
-        : buildCategorySections(message)
+    // Consolidate unique standards
+    const allStandards = []
+    const seenStd = new Set()
 
-    const renderSectionBody = (section) => {
-        if (!section) return null
+    const rawCandidates = [
+        ...(message.standards || []),
+        ...(message.sources || []).filter((s) => s.standard_number || s.id)
+    ]
 
-        if (section.type === 'standards' && Array.isArray(section.items)) {
-            return (
-                <div className="section-grid">
-                    {section.items.map((item) => (
-                        <article className="standard-card" key={`${item.standard_number || item.title}-${item.evidence_id || item.description}`}>
-                            <div className="card-headline">
-                                <span className="card-label">{item.standard_number || 'BIS record'}</span>
-                            </div>
-                            <h4>{item.title || 'BIS record'}</h4>
-                            <p>{item.description || 'No description was available in the retrieved evidence.'}</p>
-                            {item.evidence_id && <small className="evidence-meta">Evidence ID: {item.evidence_id}</small>}
-                        </article>
-                    ))}
-                </div>
-            )
-        }
-
-        if (section.type === 'testing' && Array.isArray(section.tests)) {
-            return (
-                <div>
-                    {section.content && <ReactMarkdown remarkPlugins={[remarkGfm]}>{section.content}</ReactMarkdown>}
-                    {section.tests.length > 0 && (
-                        <div className="section-grid">
-                            {section.tests.map((test, index) => (
-                                <article className="standard-card" key={`${test.standard_number}-${test.product}-${index}`}>
-                                    <div className="card-headline"><span className="card-label">{test.standard_number || 'Standard'}</span></div>
-                                    <h4>{test.product || 'Test record'}</h4>
-                                    {test.designation && <p><strong>Designation:</strong> {test.designation}</p>}
-                                    {(test.lab_name || test.lab_code) && <p><strong>Lab:</strong> {test.lab_name || 'Lab'} {test.lab_code ? `(${test.lab_code})` : ''}</p>}
-                                    <p>{test.evidence || 'Test evidence was not available in the retrieved records.'}</p>
-                                </article>
-                            ))}
-                        </div>
-                    )}
-                </div>
-            )
-        }
-
-        if (section.type === 'laboratories' && Array.isArray(section.labs)) {
-            if (section.labs.length === 0) {
-                return <p>{section.content}</p>
-            }
-
-            return (
-                <div className="table-wrap">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Laboratory</th>
-                                <th>Lab Code</th>
-                                <th>Relevant Capability</th>
-                                <th>Standard</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {section.labs.map((lab, index) => (
-                                <tr key={`${lab.lab_name}-${lab.lab_code}-${index}`}>
-                                    <td>{lab.lab_name || 'BIS laboratory'}</td>
-                                    <td>{lab.lab_code || '-'}</td>
-                                    <td>{lab.capability || 'Laboratory information available in retrieved BIS records.'}</td>
-                                    <td>{lab.standard_number || '-'}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            )
-        }
-
-        if (section.type === 'qco' && Array.isArray(section.qcos)) {
-            if (section.qcos.length === 0) {
-                return <p>{section.content}</p>
-            }
-
-            return (
-                <div className="section-grid">
-                    {section.qcos.map((qco, index) => (
-                        <article className="standard-card" key={`${qco.qco_document_id || qco.relationship || 'qco'}-${index}`}>
-                            <div className="card-headline"><span className="card-label">{qco.qco_document_id || 'QCO record'}</span></div>
-                            <h4>{qco.relationship || 'QCO relationship'}</h4>
-                            <p><strong>Standard:</strong> {qco.standard_number || 'Not provided'}</p>
-                            <p>{qco.evidence || 'No evidence text was retrieved.'}</p>
-                        </article>
-                    ))}
-                </div>
-            )
-        }
-
-        if (section.type === 'certification' || section.type === 'related' || section.type === 'overview') {
-            return <ReactMarkdown remarkPlugins={[remarkGfm]}>{section.content || ''}</ReactMarkdown>
-        }
-
-        if (typeof section.content === 'string') {
-            return <ReactMarkdown remarkPlugins={[remarkGfm]}>{section.content}</ReactMarkdown>
-        }
-
-        return null
+    for (const item of rawCandidates) {
+        const num = (
+            item.standard_number ||
+            item.is_number ||
+            item.number ||
+            item.identifier ||
+            item.id ||
+            ''
+        ).trim()
+        if (!num || !/^IS\b/i.test(num)) continue
+        const norm = num.toUpperCase().replace(/\s+/g, ' ')
+        if (seenStd.has(norm)) continue
+        seenStd.add(norm)
+        allStandards.push({
+            standard_number: num,
+            title: item.title || item.name || 'BIS Standard Specification',
+            department: item.department || item.dept,
+            url: item.url || item.source_url || item.document_url
+        })
     }
+
+    const topStandards = allStandards.slice(0, 4)
+    const extraStandards = allStandards.slice(4)
+
+    // Filter non-standard sources for expandable "View more sources"
+    const otherSources = (message.sources || []).filter((s) => {
+        const id = s.standard_number || s.id || ''
+        return !/^IS\b/i.test(id)
+    })
+
+    // Determine if QCO is specifically relevant to user query
+    const queryLower = (message.userQuery || '').toLowerCase()
+    const isQcoRelevant = (
+        message.intent === 'qco' ||
+        /\b(qco|quality control order|mandatory order|gazette order)\b/i.test(queryLower)
+    )
+
+    // Determine if Consultancy is specifically requested
+    const isConsultantRelevant = /\b(consultant|consulting|certification assistance|help me get certified|how to get certified|testing assistance|compliance support|testing service|laboratory service|lab service)\b/i.test(queryLower)
 
     return (
-        <>
-            <div className="answer-meta">
-                <span
-                    className={`confidence-badge ${message.confidence === 'High'
-                        ? 'confidence-high'
-                        : 'confidence-low'
-                        }`}
-                >
-                    {message.confidence}
-                </span>
-
-                {message.languageName && (
-                    <span className="language-badge">
-                        {message.languageName}
-                    </span>
-                )}
-
-                {message.verdict && (
-                    <span className="verdict-badge">
-                        {message.verdict}
-                    </span>
-                )}
-                {message.evidenceStatus === 'supported' && (
-                    <span className="evidence-badge">{t.basedOn}</span>
-                )}
-            </div>
-
-            {message.title && <h2 className="structured-title">{message.title}</h2>}
-            {message.summary && <p className="structured-summary">{message.summary}</p>}
-
-            {message.evidenceStatus === 'insufficient' && (
-                <p className="evidence-note">{t.evidenceIncomplete}</p>
-            )}
-
-            <div className="answer-actions">
-                <button type="button" onClick={() => copyText(message.text || message.answer || '', setCopied)}>
-                    {copied ? t.copied : t.copyAnswer}
-                </button>
-            </div>
-
-            {sections.length > 0 && (
-                <div className="structured-sections">
-                    {sections.map((section) => (
-                        <section className="structured-section" key={`${section.title}-${section.type}`}>
-                            <h3>{section.title}</h3>
-                            {renderSectionBody(section)}
-                        </section>
-                    ))}
+        <div className="assistant-structured-clean">
+            {/* 1. AI Answer (concise, rendered once) */}
+            {cleanAnswerText && (
+                <div className="clean-answer-body">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {cleanAnswerText}
+                    </ReactMarkdown>
                 </div>
             )}
 
-            {uniqueSources.length > 0 && (
-                <details className="source-panel">
-                    <summary>
-                        {t.sources} ({uniqueSources.length})
-                    </summary>
+            {/* 2. Action Controls: Copy & compact 👍 / 👎 */}
+            <div className="clean-answer-controls">
+                <button
+                    type="button"
+                    className="clean-copy-btn"
+                    onClick={() => copyText(cleanAnswerText, setCopied)}
+                    title={t.copyAnswer}
+                >
+                    {copied ? t.copied : '📋 Copy'}
+                </button>
+                <CompactFeedback
+                    query={message.userQuery}
+                    answer={cleanAnswerText}
+                    sources={allStandards}
+                />
+            </div>
 
-                    {uniqueSources.map((source, index) => {
-                        const standardNumber =
-                            source.standard_number ||
-                            source.number ||
-                            source.identifier ||
-                            source.id
-
-                        const standardLabel = [
-                            standardNumber,
-                            source.part
-                                ? `(${source.part})`
-                                : '',
-                            source.year
-                                ? `:${source.year}`
-                                : ''
-                        ]
-                            .filter(Boolean)
-                            .join(' ')
-
-                        const sourceText = source.evidence || source.title || source.identifier || ''
-                        const sourceUrl = source.url || source.source_url || source.document_url || getOfficialSourceUrl(source)
-
-                        return (
-                            <div
-                                className="source-item"
-                                key={`${standardLabel}-${source.lab_code || ''}-${source.qco_document_id || ''}-${index}`}
-                            >
-                                <span className="source-type-badge">{source.type || 'source'}</span>
-
-                                <span>
-                                    <strong>{standardLabel || source.title || source.identifier || 'BIS record'}</strong>
-                                    {source.title && standardLabel && <span>{source.title}</span>}
-
-                                    <small>
-                                        {source.source && <>{source.source} </>}
-                                        {source.lab_name && <>• {source.lab_name} </>}
-                                        {source.lab_code && <>• Lab {source.lab_code} </>}
-                                        {source.qco_document_id && <>• QCO {source.qco_document_id}</>}
-                                    </small>
-                                </span>
-
-                                {sourceText && (
-                                    <details className="source-evidence">
-                                        <summary>{t.evidence}</summary>
-                                        <p>{sourceText}</p>
-                                    </details>
-                                )}
-
-                                {sourceUrl ? (
-                                    <a
-                                        className="source-item-link"
-                                        href={sourceUrl}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        aria-label={`${t.viewSource}: ${standardNumber || 'BIS'}`}
+            {/* 3. Relevant Standards (Top 3-5 only) */}
+            {topStandards.length > 0 && (
+                <div className="clean-standards-section">
+                    <h3 className="clean-standards-heading">Relevant Standards</h3>
+                    <div className="clean-standards-list">
+                        {topStandards.map((std) => (
+                            <article className="clean-standard-card" key={std.standard_number}>
+                                <div className="clean-std-header">
+                                    <span className="clean-std-number">{std.standard_number}</span>
+                                </div>
+                                <div className="clean-std-title">{std.title}</div>
+                                <div className="clean-std-footer">
+                                    <Link
+                                        to={`/standards?search=${encodeURIComponent(std.standard_number)}`}
+                                        className="clean-view-std-btn"
                                     >
-                                        {t.viewSource}
+                                        View Standard →
+                                    </Link>
+                                </div>
+                            </article>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {/* 4. Compact Expandable: "View more sources" */}
+            {(extraStandards.length > 0 || otherSources.length > 0) && (
+                <details className="clean-more-sources">
+                    <summary>View more sources ({extraStandards.length + otherSources.length})</summary>
+                    <div className="clean-more-sources-content">
+                        {extraStandards.map((std) => (
+                            <div className="clean-source-row" key={std.standard_number}>
+                                <span className="clean-source-code">{std.standard_number}</span>
+                                <span className="clean-source-title">{std.title}</span>
+                                <Link to={`/standards?search=${encodeURIComponent(std.standard_number)}`} className="clean-source-link">
+                                    View
+                                </Link>
+                            </div>
+                        ))}
+                        {otherSources.map((source, idx) => (
+                            <div className="clean-source-row" key={`src-${idx}`}>
+                                <span className="clean-source-code">{source.type || 'Source'}</span>
+                                <span className="clean-source-title">{source.title || source.source || source.evidence}</span>
+                                {(source.url || source.source_url) && (
+                                    <a href={source.url || source.source_url} target="_blank" rel="noreferrer" className="clean-source-link">
+                                        View
                                     </a>
-                                ) : (
-                                    <span className="source-unavailable">No direct official link available</span>
                                 )}
                             </div>
-                        )
-                    })}
+                        ))}
+                    </div>
                 </details>
             )}
 
+            {/* 5. QCO (Displayed ONLY when query is QCO-relevant) */}
+            {isQcoRelevant && message.qcos?.length > 0 && (
+                <div className="clean-qco-section">
+                    <h3 className="clean-qco-heading">Quality Control Orders (QCO)</h3>
+                    <div className="clean-qco-list">
+                        {message.qcos.slice(0, 3).map((qco, idx) => (
+                            <article className="clean-qco-card" key={`qco-${idx}`}>
+                                <div className="clean-qco-id">{qco.qco_document_id || qco.order_number || 'QCO'}</div>
+                                <p className="clean-qco-rel">{qco.relationship || qco.evidence}</p>
+                                {qco.standard_number && <small className="clean-qco-std">Standard: {qco.standard_number}</small>}
+                            </article>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {/* 6. Consultancy CTA (Displayed ONLY when query asks about certification/consultants) */}
+            {isConsultantRelevant && (
+                <div className="clean-consultant-cta">
+                    <span>Need certified testing or BIS conformity assessment assistance? </span>
+                    <Link to="/consultants" className="clean-consultant-link">
+                        {t.talkToConsultant} →
+                    </Link>
+                </div>
+            )}
+
+            {/* 7. Follow-ups */}
             {message.followups?.length > 0 && (
                 <div className="followup-row">
                     {message.followups.map((followup) => (
@@ -418,16 +387,7 @@ function StructuredResponse({ message, language, onFollowup }) {
                     ))}
                 </div>
             )}
-
-            {message.confidence === 'Insufficient evidence' && (
-                <Link
-                    className="consultant-link"
-                    to="/assistant"
-                >
-                    {t.talkToConsultant}
-                </Link>
-            )}
-        </>
+        </div>
     )
 }
 
@@ -505,6 +465,7 @@ function AssistantPage({ language = 'en', onLanguageChange }) {
                 ...currentMessages,
                 {
                     from: 'assistant',
+                    userQuery: trimmedMessage,
                     text: data.answer,
                     answer: data.answer,
                     title: data.title,
@@ -526,12 +487,13 @@ function AssistantPage({ language = 'en', onLanguageChange }) {
             ])
         } catch (error) {
             console.error('StandIQ API error:', error)
+            const errorMsg = error?.message || 'Connection failure'
 
             setMessages((currentMessages) => [
                 ...currentMessages,
                 {
                     from: 'assistant',
-                    text: 'Sorry, I could not connect to the StandIQ backend. Please make sure the backend server is running and try again.',
+                    text: `Could not connect to StandIQ backend: ${errorMsg}`,
                     confidence: 'Insufficient evidence',
                     verdict: 'Backend connection error',
                     sources: [],
@@ -568,11 +530,37 @@ function AssistantPage({ language = 'en', onLanguageChange }) {
         <div className="assistant-intro"><p className="eyebrow"><span></span> Your BIS guide</p><h1>Ask with <em>confidence.</em></h1><p>Describe a product, standard, certification question, or hallmarking need. Use text or your voice.</p><label className="assistant-language-picker" htmlFor="assistant-language">{(UI_TRANSLATIONS[language] || UI_TRANSLATIONS.en).responseLanguage}<select id="assistant-language" value={language} onChange={(event) => onLanguageChange?.(event.target.value)}>{assistantLanguages.map((option) => <option key={option.code} value={option.code}>{option.label}</option>)}</select></label></div>
         <div className="assistant-window">
             <div className="assistant-window-head"><div className="assistant-head-identity"><img src="/logo.jpeg" alt="standIQ logo" /><span><strong>standIQ assistant</strong><small>Source-backed guidance for Indian standards</small></span></div><span className="header-sparkle">*</span></div>
-            <div ref={conversationRef} className="assistant-conversation" aria-live="polite">{messages.map((chatMessage, index) => <div className={`assistant-message ${chatMessage.from}`} key={`${chatMessage.from}-${index}`}><span className="message-label">{chatMessage.from === 'assistant' ? <><span className="assistant-avatar">*</span> standIQ</> : 'You'}</span>{(chatMessage.from === 'user' || (!chatMessage.sections?.length && !chatMessage.standards?.length && !chatMessage.tests?.length && !chatMessage.laboratories?.length && !chatMessage.qcos?.length)) && <div className="message-text">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                    {chatMessage.text}
-                </ReactMarkdown>
-            </div>}<StructuredResponse message={chatMessage} language={language} onFollowup={setMessage} /></div>)}{isThinking && <div className="assistant-message assistant thinking-message"><span className="message-label"><span className="assistant-avatar">*</span> standIQ</span><p className="typing-indicator" aria-label="Assistant is thinking"><i></i><i></i><i></i></p></div>}</div>
+            <div ref={conversationRef} className="assistant-conversation" aria-live="polite">
+                {messages.map((chatMessage, index) => (
+                    <div className={`assistant-message ${chatMessage.from}`} key={`${chatMessage.from}-${index}`}>
+                        <span className="message-label">
+                            {chatMessage.from === 'assistant' ? <><span className="assistant-avatar">*</span> standIQ</> : 'You'}
+                        </span>
+                        {chatMessage.from === 'user' ? (
+                            <div className="message-text">
+                                <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                    {chatMessage.text}
+                                </ReactMarkdown>
+                            </div>
+                        ) : (
+                            !chatMessage.answer && !chatMessage.sections?.length ? (
+                                <div className="message-text">
+                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                        {chatMessage.text}
+                                    </ReactMarkdown>
+                                </div>
+                            ) : null
+                        )}
+                        <StructuredResponse message={chatMessage} language={language} onFollowup={setMessage} />
+                    </div>
+                ))}
+                {isThinking && (
+                    <div className="assistant-message assistant thinking-message">
+                        <span className="message-label"><span className="assistant-avatar">*</span> standIQ</span>
+                        <p className="typing-indicator" aria-label="Assistant is thinking"><i></i><i></i><i></i></p>
+                    </div>
+                )}
+            </div>
             <div className="suggestion-row"><button type="button" onClick={() => setMessage('Which BIS standard applies to my product?')}>Find a product standard</button><button type="button" onClick={() => setMessage('How do I apply for BIS certification?')}>Understand certification</button><button type="button" onClick={() => setMessage('How does hallmarking work?')}>Learn about hallmarking</button></div>
             <form className="assistant-composer" onSubmit={sendMessage}><textarea value={message} onChange={(event) => setMessage(event.target.value)} onKeyDown={handleComposerKeyDown} placeholder="Ask anything about BIS standards..." aria-label="Ask the BIS assistant" rows="1" /><div className="composer-actions"><span className="voice-hint">{voiceSupported ? (isListening ? 'Listening...' : 'Text or voice input') : 'Voice input is not supported in this browser'}</span><button className={`voice-button ${isListening ? 'listening' : ''}`} type="button" onClick={toggleListening} disabled={!voiceSupported} aria-label={isListening ? 'Stop voice input' : 'Start voice input'}><span className="mic-icon" aria-hidden="true"></span></button><button className="send-button" type="submit" aria-label="Send message">&uarr;</button></div></form>
         </div>

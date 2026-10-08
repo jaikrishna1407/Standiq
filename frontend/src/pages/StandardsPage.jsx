@@ -1,38 +1,287 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { listStandards } from './services/standardsService'
 
-const standards = [
-    { number: 'IS 14543:2024', title: 'Packaged drinking water — specification', category: 'Food & Beverages', year: '2024', status: 'Current', scope: 'Requirements and methods of sampling and test for packaged drinking water.', badge: 'Recently updated', icon: '◒' },
-    { number: 'IS 13428:2024', title: 'Packaged natural mineral water — specification', category: 'Food & Beverages', year: '2024', status: 'Current', scope: 'Requirements for natural mineral water obtained from natural sources.', icon: '◒' },
-    { number: 'IS 302 (Part 1):2024', title: 'Safety of household and similar electrical appliances', category: 'Electrical', year: '2024', status: 'Current', scope: 'General requirements for household electrical appliances.', badge: 'Trending', icon: 'ϟ' },
-    { number: 'IS 16046 (Part 1):2018', title: 'Secondary cells and batteries for portable applications', category: 'Electrical', year: '2018', status: 'Current', scope: 'Safety requirements for portable sealed secondary cells and batteries.', icon: 'ϟ' },
-    { number: 'IS 456:2000', title: 'Plain and reinforced concrete — code of practice', category: 'Construction', year: '2000', status: 'Current', scope: 'Structural use of plain and reinforced concrete.', icon: '⌂' },
-    { number: 'IS 2062:2011', title: 'Structural steel — hot rolled medium and high tensile', category: 'Construction', year: '2011', status: 'Current', scope: 'Requirements for structural steel products used in construction.', icon: '⌂' },
-    { number: 'IS 17017:2018', title: 'Electric vehicle conductive charging system', category: 'Automotive', year: '2018', status: 'Current', scope: 'Connection and charging requirements for electric vehicles.', badge: 'Trending', icon: '◇' },
-    { number: 'IS 15757:2007', title: 'Gold and gold alloys — fineness and marking', category: 'Jewellery & Hallmarking', year: '2007', status: 'Current', scope: 'Requirements for fineness grades and marking.', icon: '✦' },
-    { number: 'IS 1786:2008', title: 'High strength deformed steel bars and wires for concrete', category: 'Construction', year: '2008', status: 'Current', scope: 'Requirements for reinforcement bars and wires used in reinforced concrete.', icon: '⌂' },
-    { number: 'IS 9873 (Part 1):2012', title: 'Safety of toys — mechanical and physical properties', category: 'Consumer Products', year: '2012', status: 'Amended', scope: 'Mechanical and physical safety requirements for toys.', badge: 'Amended', icon: '▣' },
-    { number: 'IS 10322 (Part 5):2012', title: 'Luminaires — particular requirements', category: 'Electrical', year: '2012', status: 'Current', scope: 'Particular safety requirements for luminaires and lighting equipment.', icon: 'ϟ' },
-    { number: 'IS 14861:2000', title: 'Safety of household and similar electrical appliances', category: 'Electrical', year: '2000', status: 'Withdrawn', scope: 'Legacy safety requirements retained for catalogue reference.', icon: 'ϟ' },
+const departmentOptions = [
+    'All departments',
+    'CIVIL ENGINEERING DEPARTMENT (CED)',
+    'CHEMICAL DEPARTMENT (CHD)',
+    'ELECTROTECHNICAL DEPARTMENT (ETD)',
+    'ELECTRONICS AND INFORMATION TECHNOLOGY DEPARTMENT (LITD)',
+    'FOOD AND AGRICULTURE DEPARTMENT (FAD)',
+    'MECHANICAL ENGINEERING DEPARTMENT (MED)',
+    'MEDICAL EQUIPMENT AND HOSPITAL PLANNING DEPARTMENT (MHD)',
+    'METALLURGICAL ENGINEERING DEPARTMENT (MTD)',
+    'PETROLEUM, COAL AND RELATED PRODUCTS DEPARTMENT (PCD)',
+    'PRODUCTION AND GENERAL ENGINEERING DEPARTMENT (PGD)',
+    'TEXTILE DEPARTMENT (TXD)',
+    'TRANSPORT ENGINEERING DEPARTMENT (TED)',
 ]
 
-const categoryOptions = ['Electrical', 'Food & Beverages', 'Construction', 'Automotive', 'Jewellery & Hallmarking', 'Consumer Products']
-const yearOptions = ['2024', '2018', '2012', '2011', '2008', '2007', '2000']
-const statusOptions = ['Current', 'Withdrawn', 'Amended']
+function StandardDetailsModal({ standard, onClose, onAsk }) {
+    if (!standard) return null
+
+    return (
+        <div
+            className="consultant-modal-backdrop"
+            role="presentation"
+            onMouseDown={(event) => {
+                if (event.target === event.currentTarget) onClose()
+            }}
+        >
+            <section
+                className="consultant-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="standard-modal-title"
+                style={{ maxWidth: '640px' }}
+            >
+                <button
+                    className="consultant-modal-close"
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close standard details"
+                >
+                    ×
+                </button>
+                <p className="eyebrow">
+                    <span></span> Official BIS Standard
+                </p>
+                <h2 id="standard-modal-title">
+                    {standard.standard_number || standard.number}
+                </h2>
+                <h3 style={{ fontSize: '16px', fontWeight: 600, color: '#17271f', marginTop: '6px', marginBottom: '16px' }}>
+                    {standard.title}
+                </h3>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '18px', background: '#ffffff', padding: '14px', borderRadius: '8px', border: '1px solid #dfe4dc' }}>
+                    <div>
+                        <small style={{ color: '#617067', display: 'block', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Department</small>
+                        <strong style={{ fontSize: '13px', color: '#17271f' }}>{standard.department || 'General'}</strong>
+                    </div>
+                    <div>
+                        <small style={{ color: '#617067', display: 'block', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Sectional Committee</small>
+                        <strong style={{ fontSize: '13px', color: '#17271f' }}>{standard.sectional_committee || '—'}</strong>
+                    </div>
+                    <div>
+                        <small style={{ color: '#617067', display: 'block', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Published On</small>
+                        <strong style={{ fontSize: '13px', color: '#17271f' }}>{standard.published_on || standard.year || '—'}</strong>
+                    </div>
+                    <div>
+                        <small style={{ color: '#617067', display: 'block', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Regulatory / QCO Status</small>
+                        <span className={`status-badge ${standard.qco_status === 'Mandatory QCO' ? 'status-complete' : 'status-current'}`}>
+                            {standard.qco_status || 'Voluntary Standard'}
+                        </span>
+                    </div>
+                </div>
+
+                {standard.text && (
+                    <div style={{ marginBottom: '20px' }}>
+                        <small style={{ color: '#617067', display: 'block', marginBottom: '6px', fontSize: '12px', fontWeight: 600 }}>Standard Summary & Scope</small>
+                        <div style={{ maxHeight: '180px', overflowY: 'auto', background: '#f7f5ef', padding: '12px', borderRadius: '6px', fontSize: '13px', lineHeight: '1.6', color: '#314237' }}>
+                            {standard.text}
+                        </div>
+                    </div>
+                )}
+
+                <div className="consultant-modal-actions">
+                    <button className="text-button" type="button" onClick={onClose}>
+                        Close
+                    </button>
+                    <button
+                        className="button"
+                        type="button"
+                        onClick={() => onAsk(standard.standard_number || standard.number)}
+                    >
+                        Ask StandIQ about this Standard <span>↗</span>
+                    </button>
+                </div>
+            </section>
+        </div>
+    )
+}
 
 function StandardsPage() {
+    const navigate = useNavigate()
     const [query, setQuery] = useState('')
-    const [category, setCategory] = useState('All categories')
-    const [filtersOpen, setFiltersOpen] = useState(false)
-    const [selectedCategories, setSelectedCategories] = useState([])
-    const [selectedYears, setSelectedYears] = useState([])
-    const [selectedStatuses, setSelectedStatuses] = useState([])
-    const results = standards.filter((standard) => {
-        const matchesQuery = `${standard.number} ${standard.title} ${standard.category}`.toLowerCase().includes(query.toLowerCase())
-        return matchesQuery && (category === 'All categories' || standard.category === category) && (!selectedCategories.length || selectedCategories.includes(standard.category)) && (!selectedYears.length || selectedYears.includes(standard.year)) && (!selectedStatuses.length || selectedStatuses.includes(standard.status))
-    })
-    const toggleFilter = (setter, value) => setter((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value])
-    return <section className="data-page standards-page"><div className="page-intro-row"><div><p className="eyebrow"><span></span> Standards explorer</p><h1>Find the right <em>standard.</em></h1><p>Search the Indian Standards catalogue by IS number, product, category, or keyword.</p></div><Link className="button" to="/recommend">Recommend a standard <span>↗</span></Link></div><div className="search-toolbar"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by IS number, product, or keyword" aria-label="Search Indian Standards" /><select value={category} onChange={(event) => setCategory(event.target.value)} aria-label="Filter by category"><option>All categories</option>{categoryOptions.map((option) => <option key={option}>{option}</option>)}</select><button className="filter-button" type="button" onClick={() => setFiltersOpen((open) => !open)} aria-expanded={filtersOpen}>More filters {filtersOpen ? '−' : '+'}</button></div>{filtersOpen && <div className="standards-filters"><fieldset><legend>Category</legend>{categoryOptions.map((option) => <label key={option}><input type="checkbox" checked={selectedCategories.includes(option)} onChange={() => toggleFilter(setSelectedCategories, option)} />{option}</label>)}</fieldset><fieldset><legend>Year</legend>{yearOptions.map((option) => <label key={option}><input type="checkbox" checked={selectedYears.includes(option)} onChange={() => toggleFilter(setSelectedYears, option)} />{option}</label>)}</fieldset><fieldset><legend>Status</legend>{statusOptions.map((option) => <label key={option}><input type="checkbox" checked={selectedStatuses.includes(option)} onChange={() => toggleFilter(setSelectedStatuses, option)} />{option}</label>)}</fieldset></div>}<div className="results-meta"><span>{results.length} standards found</span><span><span className="source-tag">◉ BIS official registry</span></span></div><div className="standards-list">{results.length ? results.map((standard) => <article className="standard-result" key={standard.number}><div className="standard-result-top"><span className="standard-category-icon" aria-hidden="true">{standard.icon}</span><span className="standard-number">{standard.number}</span><span className={`status-badge status-${standard.status.toLowerCase()}`}>{standard.status}</span>{standard.badge && <span className="trend-badge">{standard.badge}</span>}</div><h2>{standard.title}</h2><p>{standard.scope}</p><div className="standard-meta"><span>{standard.category}</span><span>Edition {standard.year}</span><Link to="/assistant">Ask standIQ <span>↗</span></Link></div></article>) : <div className="empty-state"><strong>No reliable match found</strong><p>Try a broader product description or ask the assistant for help.</p><Link className="button" to="/assistant">Ask the assistant <span>↗</span></Link></div>}</div><p className="page-disclaimer">Catalogue preview based on BIS-linked records. Verify the current standard and source document before making compliance decisions.</p></section>
+    const [department, setDepartment] = useState('All departments')
+    const [standardsList, setStandardsList] = useState([])
+    const [loading, setLoading] = useState(true)
+    const [error, setError] = useState('')
+    const [selectedStandard, setSelectedStandard] = useState(null)
+
+    const fetchStandards = async (searchTerm = query, dept = department) => {
+        setLoading(true)
+        setError('')
+        try {
+            const data = await listStandards({
+                query: searchTerm.trim() || undefined,
+                department: dept !== 'All departments' ? dept : undefined,
+                limit: 24,
+            })
+            setStandardsList(data.standards || [])
+        } catch (err) {
+            console.error('Failed to load standards:', err)
+            setError('Unable to load standards from the BIS registry. Please try again.')
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    useEffect(() => {
+        fetchStandards(query, department)
+    }, [department])
+
+    const handleSearchSubmit = (event) => {
+        event.preventDefault()
+        fetchStandards(query, department)
+    }
+
+    const handleAskStandIQ = (standardNumber) => {
+        navigate(`/assistant?query=${encodeURIComponent(`What are the key requirements and scope of ${standardNumber}?`)}`)
+    }
+
+    return (
+        <section className="data-page standards-page">
+            <div className="page-intro-row">
+                <div>
+                    <p className="eyebrow">
+                        <span></span> Official BIS Standards Catalogue
+                    </p>
+                    <h1>Find the right <em>standard.</em></h1>
+                    <p>
+                        Search 24,000+ Indian Standards directly from the live Bureau of Indian Standards database.
+                    </p>
+                </div>
+                <Link className="button" to="/assistant">
+                    Ask AI Assistant <span>↗</span>
+                </Link>
+            </div>
+
+            <form className="search-toolbar" onSubmit={handleSearchSubmit}>
+                <input
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Search by IS number (e.g. IS 456, IS 10862), product, or keyword..."
+                    aria-label="Search Indian Standards"
+                />
+                <select
+                    value={department}
+                    onChange={(event) => setDepartment(event.target.value)}
+                    aria-label="Filter by department"
+                >
+                    {departmentOptions.map((option) => (
+                        <option key={option} value={option}>
+                            {option}
+                        </option>
+                    ))}
+                </select>
+                <button className="button button-small" type="submit">
+                    Search <span>⌕</span>
+                </button>
+            </form>
+
+            <div className="results-meta">
+                <span>
+                    {loading ? 'Retrieving records...' : `${standardsList.length} standards displayed`}
+                </span>
+                <span>
+                    <span className="source-tag">◉ Verified BIS Firestore Data</span>
+                </span>
+            </div>
+
+            {error && <p className="auth-error" role="alert">{error}</p>}
+
+            {loading ? (
+                <div className="consultant-grid">
+                    {[1, 2, 3, 4, 5, 6].map((i) => (
+                        <div key={i} className="consultant-skeleton" aria-hidden="true" style={{ height: '180px' }} />
+                    ))}
+                </div>
+            ) : standardsList.length === 0 ? (
+                <div className="empty-state">
+                    <strong>No reliable match found in BIS database</strong>
+                    <p>Try searching with an IS number digits (e.g. "456", "10862") or product keyword.</p>
+                    <Link className="button" to="/assistant">
+                        Ask StandIQ Assistant <span>↗</span>
+                    </Link>
+                </div>
+            ) : (
+                <div className="standards-list">
+                    {standardsList.map((standard) => {
+                        const stdNum = standard.standard_number || standard.number || 'BIS Standard'
+                        const isMandatory = standard.qco_status === 'Mandatory QCO'
+
+                        return (
+                            <article className="standard-result" key={standard.id || stdNum}>
+                                <div className="standard-result-top">
+                                    <span className="standard-category-icon" aria-hidden="true">
+                                        ◒
+                                    </span>
+                                    <span className="standard-number">{stdNum}</span>
+                                    <span className={`status-badge ${isMandatory ? 'status-complete' : 'status-current'}`}>
+                                        {standard.qco_status || 'Voluntary Standard'}
+                                    </span>
+                                    {standard.year && standard.year !== 'Current' && (
+                                        <span className="trend-badge">{standard.year}</span>
+                                    )}
+                                </div>
+
+                                <h2>{standard.title}</h2>
+
+                                {standard.department && (
+                                    <p style={{ color: '#617067', fontSize: '13px', marginTop: '4px' }}>
+                                        <strong>Dept:</strong> {standard.department}
+                                        {standard.sectional_committee && ` · ${standard.sectional_committee}`}
+                                    </p>
+                                )}
+
+                                {standard.published_on && (
+                                    <p style={{ color: '#88988e', fontSize: '12px', marginTop: '2px' }}>
+                                        Published: {standard.published_on}
+                                    </p>
+                                )}
+
+                                <div className="standard-meta" style={{ marginTop: '16px' }}>
+                                    <button
+                                        type="button"
+                                        className="text-button"
+                                        style={{ fontSize: '13px', fontWeight: 600, color: '#17271f', cursor: 'pointer', border: 'none', background: 'transparent' }}
+                                        onClick={() => setSelectedStandard(standard)}
+                                    >
+                                        View Details →
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        className="button button-small"
+                                        onClick={() => handleAskStandIQ(stdNum)}
+                                    >
+                                        Ask StandIQ <span>↗</span>
+                                    </button>
+                                </div>
+                            </article>
+                        )
+                    })}
+                </div>
+            )}
+
+            <p className="page-disclaimer">
+                Records retrieved directly from Google Cloud Firestore collection standard_chunks_local. Verify specific clauses before making final certification decisions.
+            </p>
+
+            {selectedStandard && (
+                <StandardDetailsModal
+                    standard={selectedStandard}
+                    onClose={() => setSelectedStandard(null)}
+                    onAsk={(num) => {
+                        setSelectedStandard(null)
+                        handleAskStandIQ(num)
+                    }}
+                />
+            )}
+        </section>
+    )
 }
 
 export default StandardsPage

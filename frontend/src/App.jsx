@@ -143,6 +143,7 @@ function SiteHeader({ onOpenAuth, role, language, onLanguageChange }) {
                         {[
                             '/services',
                             '/standards',
+                            '/discovery',
                             '/recommend',
                             '/laboratories',
                             '/consultants'
@@ -155,7 +156,8 @@ function SiteHeader({ onOpenAuth, role, language, onLanguageChange }) {
                                 {
                                     [
                                         'BIS Services',
-                                        'Standards',
+                                        'Standards Catalogue',
+                                        'Standards Discovery',
                                         'Product Analyzer',
                                         'Testing Laboratories',
                                         'Consultants'
@@ -656,6 +658,11 @@ function App() {
                                     <ConsultantBlockedRoute role={role}><RecommendationPage /></ConsultantBlockedRoute>
                                 </ProtectedRoute>
                             }
+                        />
+
+                        <Route
+                            path="/discovery"
+                            element={<ConsultantBlockedRoute role={role}><DiscoveryPage type="standards" /></ConsultantBlockedRoute>}
                         />
 
                         <Route

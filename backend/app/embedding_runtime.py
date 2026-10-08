@@ -21,6 +21,44 @@ EMBEDDING_DIMENSIONS = 384
 MAX_SEQUENCE_LENGTH = 128
 
 
+class SentenceTransformerEmbedder:
+    _instance = None
+    _lock = threading.Lock()
+
+    def __init__(self):
+        from sentence_transformers import SentenceTransformer
+        print("Embedding backend: SentenceTransformer (CPU)")
+        print("Embedding model: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
+        self._model = SentenceTransformer(
+            "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+            device="cpu",
+        )
+        print("SentenceTransformer loaded successfully.")
+
+    @classmethod
+    def get(cls):
+        if cls._instance is not None:
+            return cls._instance
+
+        with cls._lock:
+            if cls._instance is None:
+                instance = cls()
+                cls._instance = instance
+
+        return cls._instance
+
+    def encode(self, text: str) -> list[float]:
+        vector = self._model.encode(text or "", normalize_embeddings=True)
+        if hasattr(vector, "tolist"):
+            vector = vector.tolist()
+        vector = [float(x) for x in vector]
+        if len(vector) != EMBEDDING_DIMENSIONS:
+            raise RuntimeError(
+                f"Embedding dimension mismatch: expected {EMBEDDING_DIMENSIONS}, got {len(vector)}."
+            )
+        return vector
+
+
 class LocalOnnxEmbedder:
     _instance = None
     _lock = threading.Lock()
@@ -165,4 +203,9 @@ class LocalOnnxEmbedder:
 
 
 def load_embedding_model():
-    return LocalOnnxEmbedder.get()
+    if ONNX_MODEL_PATH.is_file() and TOKENIZER_PATH.is_file() and CONFIG_PATH.is_file():
+        try:
+            return LocalOnnxEmbedder.get()
+        except Exception as err:
+            print(f"Warning: ONNX embedding loader failed ({err}). Falling back to SentenceTransformer.")
+    return SentenceTransformerEmbedder.get()

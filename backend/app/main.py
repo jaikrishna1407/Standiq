@@ -1,4 +1,5 @@
 import os
+import re
 
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -50,6 +51,10 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
     ] + configured_origins,
     allow_credentials=True,
     allow_methods=["*"],
@@ -396,13 +401,21 @@ def search(
     # FINAL RESPONSE
     # --------------------------------------------------------
 
+    retrieved_standards = list(hybrid_results.get("exact_standards", []))
+    seen_std = {s.get("standard_number") for s in retrieved_standards if s.get("standard_number")}
+    for item in hybrid_results.get("semantic", []):
+        num = item.get("standard_number")
+        if num and num not in seen_std:
+            seen_std.add(num)
+            retrieved_standards.append(item)
+
     response = {
         "query": request.query,
         "answer": generated.get("answer", ""),
         "title": generated.get("title"),
         "summary": generated.get("summary"),
         "sections": generated.get("sections", []),
-        "standards": hybrid_results.get("standards", hybrid_results.get("exact_standards", [])),
+        "standards": retrieved_standards,
         "knowledge": hybrid_results.get("knowledge", hybrid_results.get("semantic", [])),
         "tests": hybrid_results.get("tests", []),
         "laboratories": hybrid_results.get("laboratories", hybrid_results.get("labs", [])),
@@ -424,22 +437,229 @@ def search(
     # --------------------------------------------------------
 
     if current_user and db:
+        cited_standards = []
+        for s in hybrid_results.get("standards", []) + hybrid_results.get("exact_standards", []):
+            num = s.get("standard_number") or s.get("is_number")
+            if num and num not in cited_standards:
+                cited_standards.append(num)
+        for s in generated.get("sources", []):
+            num = s.get("standard_number") or s.get("identifier")
+            if num and num not in cited_standards:
+                cited_standards.append(num)
 
         db.collection("search_history").document().set({
             "user_id": current_user["uid"],
             "query": request.query,
-            "answer": generated["answer"],
+            "answer": generated.get("answer", ""),
+            "cited_standards": cited_standards,
+            "evidence_status": response.get("evidence_status", "supported"),
             "language": language,
             "sources": [
                 source.get("standard_number")
                 or source.get("id")
-                for source in generated["sources"]
+                for source in generated.get("sources", [])
             ],
             "created_at": SERVER_TIMESTAMP,
         })
 
 
     return response
+
+
+# ============================================================
+# STANDARDS & DISCOVERY ENDPOINTS
+# ============================================================
+
+def parse_standard_chunk(doc_id: str, data: dict):
+    metadata = data.get("metadata") or {}
+    if not isinstance(metadata, dict):
+        metadata = {}
+    text = data.get("text") or ""
+
+    std_num = data.get("standard_number") or metadata.get("standard_number")
+    if not std_num:
+        m_is = re.search(r"Indian Standard:\s*(.+?)\s+Title:", text, re.IGNORECASE)
+        if not m_is:
+            m_is = re.search(r"Indian Standard:\s*([^T\n]+?)(?=\s+Title:|$)", text, re.IGNORECASE)
+        if m_is:
+            std_num = m_is.group(1).strip()
+
+    title = data.get("title") or metadata.get("title")
+    if not title:
+        m_t = re.search(r"Title:\s*(.+?)\s+Department:", text, re.IGNORECASE)
+        if not m_t:
+            m_t = re.search(r"Title:\s*(.*?)(?=\s+(?:Department|Sectional|Type|Published|Standard Name):|$)", text, re.IGNORECASE)
+        if m_t:
+            title = m_t.group(1).strip()
+
+    dept = data.get("department") or metadata.get("department")
+    if not dept:
+        m_d = re.search(r"Department:\s*(.+?)\s+Sectional Committee:", text, re.IGNORECASE)
+        if not m_d:
+            m_d = re.search(r"Department:\s*(.*?)(?=\s+(?:Sectional|Type|Published|Standard Name):|$)", text, re.IGNORECASE)
+        if m_d:
+            dept = m_d.group(1).strip()
+
+    sec = data.get("sectional_committee") or metadata.get("sectional_committee")
+    if not sec:
+        m_s = re.search(r"Sectional Committee:\s*(.+?)\s+Type:", text, re.IGNORECASE)
+        if not m_s:
+            m_s = re.search(r"Sectional Committee:\s*(.*?)(?=\s+(?:Type|Published|Standard Name):|$)", text, re.IGNORECASE)
+        if m_s:
+            sec = m_s.group(1).strip()
+
+    pub = data.get("published_on") or metadata.get("published_on") or data.get("year") or metadata.get("year")
+    if not pub:
+        m_p = re.search(r"Published On:\s*([0-9\-]+)", text, re.IGNORECASE)
+        if not m_p:
+            m_p = re.search(r"Published On:\s*(.*?)(?=\s+(?:Standard Name|Type):|$)", text, re.IGNORECASE)
+        if m_p:
+            pub = m_p.group(1).strip()
+
+    year = ""
+    if pub:
+        m_y = re.search(r"\b(19\d\d|20\d\d)\b", str(pub))
+        if m_y:
+            year = m_y.group(1)
+
+    qco_status = "Voluntary Standard"
+    if hybrid_retriever and std_num:
+        for k in hybrid_retriever._identifier_keys(std_num):
+            if k in hybrid_retriever.qco_by_number:
+                qco_status = "Mandatory QCO"
+                break
+
+    return {
+        "id": doc_id,
+        "chunk_id": data.get("chunk_id") or doc_id,
+        "document_id": data.get("document_id") or doc_id,
+        "standard_number": std_num or "BIS Standard",
+        "number": std_num or "BIS Standard",
+        "title": title or "Indian Standard Specification",
+        "department": dept or "General Engineering",
+        "category": dept or "General Engineering",
+        "sectional_committee": sec or "",
+        "published_on": pub or "",
+        "year": year or "Current",
+        "status": "Current",
+        "qco_status": qco_status,
+        "text": text,
+        "source": "BIS Firestore Knowledge Base",
+    }
+
+
+@app.get("/api/standards")
+def get_standards(
+    query: str | None = None,
+    department: str | None = None,
+    limit: int = 24,
+    offset: int = 0
+):
+    if db is None:
+        return {"standards": [], "total": 0}
+
+    results = []
+    seen = set()
+
+    if query and query.strip():
+        q = query.strip()
+        from app.hybrid_retrieval import extract_is_numbers
+        is_nums = extract_is_numbers(q)
+        if is_nums and hybrid_retriever:
+            exact = hybrid_retriever.exact_standards(is_nums)
+            for item in exact:
+                num = item.get("standard_number") or item.get("title")
+                if num and num not in seen:
+                    seen.add(num)
+                    results.append(item)
+        if hybrid_retriever and len(results) < limit:
+            sem = hybrid_retriever.semantic_search(q, limit=limit)
+            for item in sem:
+                num = item.get("standard_number") or item.get("title")
+                if num and num not in seen:
+                    seen.add(num)
+                    results.append(item)
+    else:
+        stream_limit = min(limit + offset, 50)
+        docs = db.collection("standard_chunks_local").limit(stream_limit).stream()
+        for doc in docs:
+            data = doc.to_dict() or {}
+            parsed = parse_standard_chunk(doc.id, data)
+            if department and department.lower() not in (parsed.get("department") or "").lower():
+                continue
+            num = parsed.get("standard_number") or parsed.get("title")
+            if num and num not in seen:
+                seen.add(num)
+                results.append(parsed)
+
+    return {
+        "standards": results[offset:offset + limit],
+        "total": len(results)
+    }
+
+
+@app.get("/api/standards/{standard_id}")
+def get_standard_detail(standard_id: str):
+    if db is None:
+        raise HTTPException(status_code=503, detail="Database unavailable")
+
+    doc = db.collection("standard_chunks_local").document(standard_id).get()
+    if doc.exists:
+        return parse_standard_chunk(doc.id, doc.to_dict() or {})
+
+    if hybrid_retriever:
+        exact = hybrid_retriever.exact_standards([standard_id])
+        if exact:
+            return exact[0]
+
+    raise HTTPException(status_code=404, detail="Standard not found")
+
+
+@app.get("/api/discovery")
+def get_discovery(
+    query: str | None = None,
+    q: str | None = None,
+    industry: str | None = None,
+    department: str | None = None,
+    limit: int = 24
+):
+    search_term = query or q
+    return get_standards(query=search_term, department=department or industry, limit=limit)
+
+
+# ============================================================
+# ANSWER FEEDBACK
+# ============================================================
+
+class AnswerFeedbackRequest(BaseModel):
+    query: str
+    answer: str | None = ""
+    rating: str  # "helpful" | "not_helpful"
+    comment: str | None = ""
+    sources: list[str] | None = None
+
+
+@app.post("/api/feedback/answer")
+def submit_answer_feedback(
+    payload: AnswerFeedbackRequest,
+    current_user=Depends(get_optional_current_user)
+):
+    if db is None:
+        raise HTTPException(status_code=503, detail="Database unavailable")
+
+    ref = db.collection("feedback").document()
+    uid = current_user["uid"] if current_user else "anonymous"
+    ref.set({
+        "type": "answer_feedback",
+        "user_id": uid,
+        "query": payload.query,
+        "answer_snippet": (payload.answer or "")[:500],
+        "rating": payload.rating,
+        "comment": (payload.comment or "").strip(),
+        "sources": payload.sources or [],
+        "created_at": SERVER_TIMESTAMP
+    })
+    return {"status": "success", "id": ref.id}
 
 
 # ============================================================

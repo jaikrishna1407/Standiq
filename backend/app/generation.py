@@ -11,7 +11,7 @@ load_dotenv()
 
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
-GROQ_MODEL = "openai/gpt-oss-120b"
+GROQ_MODEL = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
 
 client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 
@@ -613,6 +613,26 @@ def build_context(hybrid_results, query=""):
         qco = build_qco_context(hybrid_results.get("qco", []))
         if qco:
             sections.append("BIS QCO DATA:\n" + qco)
+
+    if intent in ("testing", "laboratory", "qco"):
+        semantic = hybrid_results.get("semantic", [])
+        if semantic:
+            semantic_lines = []
+            for item in semantic[:5]:
+                number = normalize_text(item.get("standard_number") or "")
+                title = normalize_text(item.get("title") or "")
+                text = normalize_text(item.get("text") or "")[:1800]
+                parts = []
+                if number:
+                    parts.append(f"Standard: {number}")
+                if title:
+                    parts.append(f"Title: {title}")
+                if text:
+                    parts.append(f"Content: {text}")
+                if parts:
+                    semantic_lines.append("\n".join(parts))
+            if semantic_lines:
+                sections.append("BIS RETRIEVED FIRESTORE DATA:\n" + "\n\n".join(semantic_lines))
 
     return "\n\n".join(sections)
 
@@ -1248,10 +1268,11 @@ Return only valid JSON.
         if raw_response:
             parsed = _extract_json_object(raw_response)
             if isinstance(parsed, dict):
+                parsed_sections = parsed.get("sections")
                 structured_payload = {
                     "title": parsed.get("title") or structured_payload["title"],
                     "summary": parsed.get("summary") or structured_payload["summary"],
-                    "sections": structured_payload["sections"],
+                    "sections": parsed_sections if (isinstance(parsed_sections, list) and len(parsed_sections) > 0) else structured_payload["sections"],
                     "followups": parsed.get("followups") or structured_payload["followups"],
                     "sources": _flatten_retrieved_sources(hybrid_results),
                     "evidence_status": "supported" if _flatten_retrieved_sources(hybrid_results) else "insufficient",

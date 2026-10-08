@@ -14,7 +14,7 @@ def list_history(current_user=Depends(get_current_user)):
         document_data(document)
         for document in db.collection("search_history").where("user_id", "==", current_user["uid"]).stream()
     ]
-    history.sort(key=lambda item: item.get("created_at", ""), reverse=True)
+    history.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
     return {"history": history}
 
 
