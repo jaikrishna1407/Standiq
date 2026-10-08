@@ -1,0 +1,19 @@
+{
+  "snapshot_id": "20260920T145035Z-c44396c33aac0f1e",
+  "source_id": "bis_lims",
+  "source_url": "https://lims.bis.gov.in",
+  "retrieved_at": "2026-09-20T14:50:35.333226+00:00",
+  "content_hash": "c44396c33aac0f1e0d95a4576955dbdbc1a00fd6462fb069e190b622fe24650a",
+  "content_type": "application/json",
+  "storage_path": "D:\\Chinna\\CODING\\SIH 2026\\backend\\data\\ingestion\\raw\\bis_lims\\20260920T145035Z-c44396c33aac0f1e.bin",
+  "run_id": "ced5ea42-020c-42df-a479-392c2d0c5f92",
+  "byte_size": 1992181,
+  "metadata": {
+    "source_id": "bis_lims",
+    "source_url": "https://lims.bis.gov.in/home/labs/",
+    "page_count": 22,
+    "record_count": 430,
+    "raw_page_count": 22,
+    "collector": "lims"
+  }
+}

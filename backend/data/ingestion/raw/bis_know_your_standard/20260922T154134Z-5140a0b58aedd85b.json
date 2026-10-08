@@ -1,0 +1,22 @@
+{
+  "snapshot_id": "20260922T154134Z-5140a0b58aedd85b",
+  "source_id": "bis_know_your_standard",
+  "source_url": "https://bis.gov.in",
+  "retrieved_at": "2026-09-22T15:41:34.769904+00:00",
+  "content_hash": "5140a0b58aedd85b338007e9d600a363e00f61df9bcdcd53cd91bbf212315012",
+  "content_type": "application/json",
+  "storage_path": "D:\\Chinna\\CODING\\SIH 2026\\backend\\data\\ingestion\\raw\\bis_know_your_standard\\20260922T154134Z-5140a0b58aedd85b.bin",
+  "run_id": "5cf07e21-6353-4fe2-8606-15f8c8073211",
+  "byte_size": 62522944,
+  "metadata": {
+    "source_id": "bis_know_your_standard",
+    "source_url": "https://standardsadmin.bis.gov.in/proposal-service/getWebsiteIndianStandardsList",
+    "page_count": 241,
+    "catalogue_record_count": 24049,
+    "detail_record_count": 24181,
+    "existing_details_reused": 23998,
+    "new_details_fetched": 51,
+    "detail_failures": 0,
+    "collector": "know_your_standard"
+  }
+}

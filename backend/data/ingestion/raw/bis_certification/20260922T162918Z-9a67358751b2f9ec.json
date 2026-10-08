@@ -1,0 +1,28 @@
+{
+  "snapshot_id": "20260922T162918Z-9a67358751b2f9ec",
+  "source_id": "bis_certification",
+  "source_url": "https://bis.gov.in",
+  "retrieved_at": "2026-09-22T16:29:18.272908+00:00",
+  "content_hash": "9a67358751b2f9ecfa1b829aded69109d51db86ec0ed3910987e71f82b6588a2",
+  "content_type": "application/json",
+  "storage_path": "D:\\Chinna\\CODING\\SIH 2026\\backend\\data\\ingestion\\raw\\bis_certification\\20260922T162918Z-9a67358751b2f9ec.bin",
+  "run_id": "2686a148-82a0-4fa0-af03-f1e0a61354ff",
+  "byte_size": 263365,
+  "metadata": {
+    "source_id": "bis_certification",
+    "source_urls": [
+      "https://www.bis.gov.in/product-certification/product-certification-overview/?lang=en",
+      "https://www.bis.gov.in/product-certification/products-under-compulsory-certification/?lang=en",
+      "https://www.bis.gov.in/product-certification/product-certification-process/?lang=en",
+      "https://www.bis.gov.in/product-certification/product-specific-information-2/?lang=en",
+      "https://www.bis.gov.in/product-certification/product-certification-fee/?lang=en",
+      "https://www.bis.gov.in/product-certification/product-certification-faq/?lang=en",
+      "https://www.bis.gov.in/product-certification/online-information/?lang=en"
+    ],
+    "pages_collected": 7,
+    "page_failures": 0,
+    "raw_pdf_links_discovered": 989,
+    "unique_certification_documents": 41,
+    "collector": "certification"
+  }
+}

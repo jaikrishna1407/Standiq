@@ -783,7 +783,54 @@ class HybridRetriever:
                 "Step 1: Loading embedding model..."
             )
 
-            model = self._get_embedding_model()
+            try:
+                model = self._get_embedding_model()
+            except RuntimeError as exc:
+                if "Local ONNX embedding assets are missing" not in str(exc):
+                    raise
+
+                print(
+                    "Local ONNX embedding assets are unavailable; "
+                    "falling back to Gemini embeddings and the standard_chunks collection."
+                )
+                from app.retrieval import search_standards
+
+                matches = search_standards(query, limit=limit)
+                results = []
+                for item in matches:
+                    distance = item.get("distance")
+                    try:
+                        distance = float(distance) if distance is not None else 1.0
+                    except (TypeError, ValueError):
+                        distance = 1.0
+
+                    metadata = {
+                        "standard_number": item.get("standard_number"),
+                        "part": item.get("part"),
+                        "section": item.get("section"),
+                        "year": item.get("year"),
+                        "product_category": item.get("product_category"),
+                        "industry": item.get("industry"),
+                        "scheme": item.get("scheme"),
+                        "mandatory_qco": item.get("mandatory_qco"),
+                        "status": item.get("status"),
+                    }
+                    results.append({
+                        "chunk_id": item.get("id"),
+                        "document_id": item.get("standard_id"),
+                        "document_type": "standard",
+                        "text": item.get("text") or "",
+                        "standard_number": item.get("standard_number"),
+                        "title": item.get("title"),
+                        "source": "BIS Firestore Knowledge Base",
+                        "metadata": metadata,
+                        "distance": distance,
+                        "similarity": max(0.0, 1.0 - distance),
+                        "match_type": "firebase_semantic",
+                    })
+
+                print(f"Gemini Firestore semantic results: {len(results)}")
+                return results
 
             print(
                 "Step 1 complete."

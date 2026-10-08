@@ -48,13 +48,8 @@ configured_origins = [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        # Local development
         "http://localhost:5173",
         "http://127.0.0.1:5173",
-
-        # Production frontend
-        "https://sih-2026-nu-liard.vercel.app",
-        "https://sih-2026-one-kappa.vercel.app",
     ] + configured_origins,
     allow_credentials=True,
     allow_methods=["*"],

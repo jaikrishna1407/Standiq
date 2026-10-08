@@ -1,0 +1,19 @@
+{
+  "snapshot_id": "20260922T142425Z-910a2a467965d246",
+  "source_id": "bis_qco",
+  "source_url": "https://www.bis.gov.in/product-certification/products-under-compulsory-certification/?lang=en",
+  "retrieved_at": "2026-09-22T14:24:25.563030+00:00",
+  "content_hash": "910a2a467965d246f250ae3df52e3474c5641df905a2eac7a5e814616d0fb029",
+  "content_type": "application/json",
+  "storage_path": "D:\\Chinna\\CODING\\SIH 2026\\backend\\data\\ingestion\\raw\\bis_qco\\20260922T142425Z-910a2a467965d246.bin",
+  "run_id": "57327931-8651-47f5-a049-2944ac468c05",
+  "byte_size": 1914419,
+  "metadata": {
+    "source_id": "bis_qco",
+    "record_count": 2074,
+    "page_count": 5,
+    "notification_candidates": 547,
+    "notification_downloads": 544,
+    "notification_failures": 3
+  }
+}

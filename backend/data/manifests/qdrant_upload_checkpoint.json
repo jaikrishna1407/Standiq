@@ -1,0 +1,9 @@
+{
+  "collection": "bis_knowledge_v1",
+  "dimensions": 384,
+  "completed": 37760,
+  "source_sha256": "38b87ad3be68ff77bd661ebfabe79f493c8a91855d25a8bbeabe668ef56dcb52",
+  "reused_embeddings": 4867,
+  "generated_embeddings": 5405,
+  "updated_at": "2026-09-23T17:03:08.169611+00:00"
+}

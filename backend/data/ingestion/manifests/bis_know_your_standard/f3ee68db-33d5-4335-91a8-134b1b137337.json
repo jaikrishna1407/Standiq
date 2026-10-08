@@ -1,0 +1,26 @@
+{
+  "manifest_id": "f3ee68db-33d5-4335-91a8-134b1b137337",
+  "source_id": "bis_know_your_standard",
+  "run_id": "5cf07e21-6353-4fe2-8606-15f8c8073211",
+  "snapshot_id": "20260922T154134Z-5140a0b58aedd85b",
+  "source_url": "https://bis.gov.in",
+  "retrieved_at": "2026-09-22T15:41:34.938883+00:00",
+  "content_hash": "5140a0b58aedd85b338007e9d600a363e00f61df9bcdcd53cd91bbf212315012",
+  "parser_version": "2.0",
+  "schema_version": "1.0",
+  "status": "validated",
+  "record_count": 24049,
+  "validation_status": "passed",
+  "error": null,
+  "metadata": {
+    "source_id": "bis_know_your_standard",
+    "source_url": "https://standardsadmin.bis.gov.in/proposal-service/getWebsiteIndianStandardsList",
+    "page_count": 241,
+    "catalogue_record_count": 24049,
+    "detail_record_count": 24181,
+    "existing_details_reused": 23998,
+    "new_details_fetched": 51,
+    "detail_failures": 0,
+    "collector": "know_your_standard"
+  }
+}

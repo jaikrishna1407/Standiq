@@ -2,7 +2,7 @@ import { auth } from '../firebase'
 
 const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
 const API_BASE_URL = configuredApiBaseUrl || (
-    import.meta.env.DEV ? 'http://127.0.0.1:8000' : ''
+    import.meta.env.DEV ? 'http://localhost:8000' : ''
 )
 
 export const apiRequest = async (path, options = {}) => {

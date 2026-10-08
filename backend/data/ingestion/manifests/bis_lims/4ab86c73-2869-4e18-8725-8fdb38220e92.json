@@ -1,0 +1,23 @@
+{
+  "manifest_id": "4ab86c73-2869-4e18-8725-8fdb38220e92",
+  "source_id": "bis_lims",
+  "run_id": "c3f2631f-0b20-4448-b5fe-b45706070a5c",
+  "snapshot_id": "20260921T165747Z-b16ad6a2841838e4",
+  "source_url": "https://lims.bis.gov.in",
+  "retrieved_at": "2026-09-21T16:57:47.097424+00:00",
+  "content_hash": "b16ad6a2841838e49ffdb3fff8139b91b7c2a15a048c60a0808f923ed5a81bcc",
+  "parser_version": "2.0",
+  "schema_version": "1.0",
+  "status": "validated",
+  "record_count": 430,
+  "validation_status": "passed",
+  "error": null,
+  "metadata": {
+    "source_id": "bis_lims",
+    "source_url": "https://lims.bis.gov.in/home/labs/",
+    "page_count": 22,
+    "record_count": 430,
+    "raw_page_count": 22,
+    "collector": "lims"
+  }
+}
