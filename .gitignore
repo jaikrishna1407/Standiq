@@ -7,9 +7,10 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
+node_modules/
+dist/
+build/
+dist-ssr/
 *.local
 
 # Editor directories and files
@@ -23,17 +24,29 @@ dist-ssr
 *.sln
 *.sw?
 
+# Environment variables
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
+# Python environments and caches
+.venv/
+venv/
 backend/venv/
 backend/.venv/
-backend/credentials/
-backend/credentials/*
-*service-account*.json
 __pycache__/
 *.pyc
+
+# Credentials & private keys
+credentials/
+backend/credentials/
+backend/credentials/*
+service-account*.json
+*service-account*.json
+*firebase-adminsdk*.json
+
+# Deployment
+.vercel
 
 # BIS collected raw data
 backend/data/raw/**/*
