@@ -46,6 +46,7 @@ configured_origins = [
     if origin.strip()
 ]
 
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -55,11 +56,17 @@ app.add_middleware(
         "http://127.0.0.1:3000",
         "http://localhost:8000",
         "http://127.0.0.1:8000",
+
+        # Vercel production domains
+        "https://frontend-wheat-two-63.vercel.app",
+        "https://frontend-4fu51zl5s-haha-24d2.vercel.app",
+        "https://frontend-haha-24d2.vercel.app",
     ] + configured_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 
 # ============================================================
